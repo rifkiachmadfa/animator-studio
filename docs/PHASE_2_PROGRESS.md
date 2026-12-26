@@ -1,8 +1,8 @@
 # Phase 2 Progress
 
-- Last completed subphase: **2D — Playback & Scene Control**
-- Next subphase: **2E** (not started): browser preview page in `apps/studio`.
-- Sample package `cas-first-horror/` loads with no warnings and plays in the browser tests. Captions and audio are not output yet.
+- Last completed subphase: **2E — Studio Preview Integration**
+- Next: not started. Open before closing Phase 2: decide where captions and audio preview belong.
+- Sample package `cas-first-horror/` loads with no warnings and plays in the Studio preview. Captions and audio are not output yet.
 
 ## Phase 1 status (incomplete)
 At the start of 2A (commit `dfc9e27`) the repository had the specification only. 2A added the part of Phase 1 it depends on.
@@ -43,7 +43,12 @@ At the start of 2A (commit `dfc9e27`) the repository had the specification only.
 - Choices not fixed by the spec: stop returns to global frame 0; the last frame pauses and play then starts over; seek while not playing leaves the status `paused`; no looping.
 
 ## Not yet built
-Captions, audio playback, Studio UI and browser preview.
+Captions and audio playback.
+
+## 2E delivered
+- `@cas/studio` (React, Vite, Tailwind): preview page with stage, play/pause, stop, frame scrubber, scene selector, frame, time, FPS and duration.
+- Bundles `cas-first-horror/` and loads it through `loadPackage`; load errors are listed on screen. No upload.
+- Browser tests (`pnpm --filter @cas/studio test:browser`) against the production build and the dev server.
 
 ## Schema choices to approve
 `PACKAGE_SPEC.md` leaves these open. The schemas chose:
@@ -58,6 +63,13 @@ Captions, audio playback, Studio UI and browser preview.
 - Trusted packages only until ZIP, SVG and media checks exist. The renderer does not inline package SVG.
 - Audio rules that need the source length (trim, loop, polyphony) are not checked.
 - Schema error messages for cues are generic.
+
+## Preview limits
+- Only the bundled sample package can be opened.
+- The script bundle is about 580 kB (103 kB gzip); Vite warns above 500 kB. Not split yet.
+- The sample's WAV files are downloaded and hash checked although audio is not played.
+- Frame rate was 30 of 30 fps for the sample in headless Chromium without GPU on 2 cores; other machines are not measured.
+- No CI workflow runs these checks.
 
 ## Playback limits
 - All scenes are mounted up front and each holds its own images. Fine for the sample (3 scenes); not measured near the 100-scene limit.
@@ -76,4 +88,6 @@ pnpm install --frozen-lockfile
 pnpm check
 pnpm --filter @cas/scene-runtime exec playwright install chromium
 pnpm --filter @cas/scene-runtime test:browser
+pnpm --filter @cas/studio test:browser
+pnpm --filter @cas/studio dev
 ```
