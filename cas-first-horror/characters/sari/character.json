@@ -1,0 +1,406 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "sari",
+  "name": "Sari",
+  "designVersion": 1,
+  "status": "draft",
+  "canvas": {
+    "width": 500,
+    "height": 1100
+  },
+  "parts": [
+    {
+      "id": "torso",
+      "parentId": null,
+      "position": {
+        "x": 250,
+        "y": 650
+      },
+      "pivot": {
+        "x": 100,
+        "y": 290
+      },
+      "drawOrder": 10,
+      "variants": {
+        "base": "sari-torso"
+      },
+      "defaultVariant": "base"
+    },
+    {
+      "id": "head",
+      "parentId": "torso",
+      "position": {
+        "x": 100,
+        "y": 40
+      },
+      "pivot": {
+        "x": 110,
+        "y": 236
+      },
+      "drawOrder": 30,
+      "variants": {
+        "base": "sari-head"
+      },
+      "defaultVariant": "base"
+    },
+    {
+      "id": "hair_back",
+      "parentId": "head",
+      "position": {
+        "x": 110,
+        "y": 40
+      },
+      "pivot": {
+        "x": 130,
+        "y": 14
+      },
+      "drawOrder": 0,
+      "variants": {
+        "base": "sari-hair_back"
+      },
+      "defaultVariant": "base"
+    },
+    {
+      "id": "hair_front",
+      "parentId": "head",
+      "position": {
+        "x": 110,
+        "y": 30
+      },
+      "pivot": {
+        "x": 110,
+        "y": 14
+      },
+      "drawOrder": 40,
+      "variants": {
+        "base": "sari-hair_front"
+      },
+      "defaultVariant": "base"
+    },
+    {
+      "id": "eye_left",
+      "parentId": "head",
+      "position": {
+        "x": 78,
+        "y": 126
+      },
+      "pivot": {
+        "x": 25,
+        "y": 17
+      },
+      "drawOrder": 31,
+      "variants": {
+        "open": "sari-eye_open",
+        "wide": "sari-eye_wide",
+        "look": "sari-eye_look",
+        "closed": "sari-eye_closed"
+      },
+      "defaultVariant": "open"
+    },
+    {
+      "id": "eye_right",
+      "parentId": "head",
+      "position": {
+        "x": 142,
+        "y": 126
+      },
+      "pivot": {
+        "x": 25,
+        "y": 17
+      },
+      "drawOrder": 32,
+      "variants": {
+        "open": "sari-eye_open",
+        "wide": "sari-eye_wide",
+        "look": "sari-eye_look",
+        "closed": "sari-eye_closed"
+      },
+      "defaultVariant": "open"
+    },
+    {
+      "id": "brow_left",
+      "parentId": "head",
+      "position": {
+        "x": 76,
+        "y": 102
+      },
+      "pivot": {
+        "x": 30,
+        "y": 12
+      },
+      "drawOrder": 33,
+      "variants": {
+        "neutral": "sari-brow_left_neutral",
+        "worried": "sari-brow_left_worried"
+      },
+      "defaultVariant": "neutral"
+    },
+    {
+      "id": "brow_right",
+      "parentId": "head",
+      "position": {
+        "x": 144,
+        "y": 102
+      },
+      "pivot": {
+        "x": 30,
+        "y": 12
+      },
+      "drawOrder": 34,
+      "variants": {
+        "neutral": "sari-brow_right_neutral",
+        "worried": "sari-brow_right_worried"
+      },
+      "defaultVariant": "neutral"
+    },
+    {
+      "id": "mouth",
+      "parentId": "head",
+      "position": {
+        "x": 110,
+        "y": 188
+      },
+      "pivot": {
+        "x": 30,
+        "y": 24
+      },
+      "drawOrder": 35,
+      "variants": {
+        "closed": "sari-mouth_closed",
+        "open": "sari-mouth_open",
+        "gasp": "sari-mouth_gasp"
+      },
+      "defaultVariant": "closed"
+    },
+    {
+      "id": "arm_left",
+      "parentId": "torso",
+      "position": {
+        "x": 34,
+        "y": 55
+      },
+      "pivot": {
+        "x": 35,
+        "y": 20
+      },
+      "drawOrder": 15,
+      "variants": {
+        "base": "sari-arm_left"
+      },
+      "defaultVariant": "base"
+    },
+    {
+      "id": "forearm_left",
+      "parentId": "arm_left",
+      "position": {
+        "x": 35,
+        "y": 170
+      },
+      "pivot": {
+        "x": 30,
+        "y": 12
+      },
+      "drawOrder": 16,
+      "variants": {
+        "base": "sari-forearm_left"
+      },
+      "defaultVariant": "base"
+    },
+    {
+      "id": "arm_right",
+      "parentId": "torso",
+      "position": {
+        "x": 166,
+        "y": 55
+      },
+      "pivot": {
+        "x": 35,
+        "y": 20
+      },
+      "drawOrder": 17,
+      "variants": {
+        "base": "sari-arm_right"
+      },
+      "defaultVariant": "base"
+    },
+    {
+      "id": "forearm_right",
+      "parentId": "arm_right",
+      "position": {
+        "x": 35,
+        "y": 170
+      },
+      "pivot": {
+        "x": 30,
+        "y": 12
+      },
+      "drawOrder": 18,
+      "variants": {
+        "base": "sari-forearm_right"
+      },
+      "defaultVariant": "base"
+    },
+    {
+      "id": "leg_left",
+      "parentId": "torso",
+      "position": {
+        "x": 70,
+        "y": 282
+      },
+      "pivot": {
+        "x": 45,
+        "y": 15
+      },
+      "drawOrder": 5,
+      "variants": {
+        "base": "sari-leg_left"
+      },
+      "defaultVariant": "base"
+    },
+    {
+      "id": "leg_right",
+      "parentId": "torso",
+      "position": {
+        "x": 130,
+        "y": 282
+      },
+      "pivot": {
+        "x": 45,
+        "y": 15
+      },
+      "drawOrder": 6,
+      "variants": {
+        "base": "sari-leg_right"
+      },
+      "defaultVariant": "base"
+    }
+  ],
+  "anchors": [
+    {
+      "id": "right_hand",
+      "partId": "forearm_right",
+      "x": 30,
+      "y": 165
+    }
+  ],
+  "expressions": {
+    "calm": {},
+    "wary": {
+      "eye_left": "look",
+      "eye_right": "look",
+      "brow_left": "worried",
+      "brow_right": "worried",
+      "mouth": "closed"
+    },
+    "scared": {
+      "eye_left": "wide",
+      "eye_right": "wide",
+      "brow_left": "worried",
+      "brow_right": "worried",
+      "mouth": "open"
+    },
+    "terrified": {
+      "eye_left": "wide",
+      "eye_right": "wide",
+      "brow_left": "worried",
+      "brow_right": "worried",
+      "mouth": "gasp"
+    }
+  },
+  "poses": {
+    "neutral": {},
+    "step_left": {
+      "leg_left": {
+        "rotation": 8
+      },
+      "leg_right": {
+        "rotation": -5
+      },
+      "arm_left": {
+        "rotation": -4
+      },
+      "arm_right": {
+        "rotation": -8
+      },
+      "forearm_right": {
+        "rotation": -6
+      },
+      "head": {
+        "rotation": 1
+      }
+    },
+    "step_right": {
+      "leg_left": {
+        "rotation": 5
+      },
+      "leg_right": {
+        "rotation": -8
+      },
+      "arm_left": {
+        "rotation": 8
+      },
+      "arm_right": {
+        "rotation": 4
+      },
+      "forearm_left": {
+        "rotation": 6
+      },
+      "head": {
+        "rotation": -1
+      }
+    },
+    "alert": {
+      "head": {
+        "rotation": 7
+      },
+      "arm_left": {
+        "rotation": 7
+      },
+      "arm_right": {
+        "rotation": -7
+      },
+      "forearm_left": {
+        "rotation": -10
+      },
+      "forearm_right": {
+        "rotation": 10
+      }
+    },
+    "recoil": {
+      "torso": {
+        "rotation": -5
+      },
+      "head": {
+        "rotation": -8
+      },
+      "arm_left": {
+        "rotation": 32
+      },
+      "forearm_left": {
+        "rotation": -105
+      },
+      "arm_right": {
+        "rotation": -20
+      },
+      "forearm_right": {
+        "rotation": 75
+      },
+      "leg_left": {
+        "rotation": 6
+      },
+      "leg_right": {
+        "rotation": -3
+      }
+    }
+  },
+  "voice": "Narration only in this sample; no recorded dialogue.",
+  "usageNotes": "Night-shift hotel attendant. Sample art, not approved canon.",
+  "palette": [
+    "#c89478",
+    "#1b1420",
+    "#2f5d62",
+    "#d9d4c8",
+    "#252a3a",
+    "#7a2430"
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "schemaVersion": "1.0.0",
+  "packageId": "cas-first-horror",
+  "packageVersion": 1,
+  "title": "Kamar 307",
+  "language": "id",
+  "fps": 30,
+  "stage": {
+    "width": 1080,
+    "height": 1920
+  },
+  "renderProfile": "render-profile.json",
+  "assetIndex": "assets.json",
+  "scenes": [
+    {
+      "id": "scene-001",
+      "path": "scenes/scene-001.json",
+      "transitionIn": {
+        "type": "fade",
+        "durationFrames": 15
+      }
+    },
+    {
+      "id": "scene-002",
+      "path": "scenes/scene-002.json",
+      "transitionIn": {
+        "type": "cut"
+      }
+    },
+    {
+      "id": "scene-003",
+      "path": "scenes/scene-003.json",
+      "transitionOut": {
+        "type": "fade",
+        "durationFrames": 12
+      }
+    }
+  ],
+  "characters": [
+    {
+      "id": "sari",
+      "path": "characters/sari/character.json"
+    }
+  ],
+  "audio": [
+    {
+      "id": "bed-drone",
+      "assetId": "drone-loop",
+      "bus": "music",
+      "startFrame": 0,
+      "durationFrames": 450,
+      "loop": true,
+      "gainDb": -12,
+      "fadeInFrames": 30,
+      "fadeOutFrames": 30
+    }
+  ]
+}

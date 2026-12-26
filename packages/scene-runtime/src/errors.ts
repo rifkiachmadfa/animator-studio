@@ -1,6 +1,6 @@
 import type { Issue } from '@cas/contracts';
 
-export type RuntimeErrorCode = 'PACKAGE_INVALID' | 'ASSET_NOT_FOUND' | 'ASSET_TYPE' | 'SCENE_NOT_FOUND' | 'CHARACTER_NOT_FOUND' | 'FRAME_OUT_OF_RANGE';
+export type RuntimeErrorCode = 'PACKAGE_INVALID' | 'ASSET_NOT_FOUND' | 'ASSET_TYPE' | 'SCENE_NOT_FOUND' | 'CHARACTER_NOT_FOUND' | 'FRAME_OUT_OF_RANGE' | 'ASSET_INVALID' | 'STATE_MISMATCH' | 'RENDERER_DESTROYED';
 
 export class RuntimeError extends Error {
   override readonly name: string = 'RuntimeError';

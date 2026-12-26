@@ -1,0 +1,1214 @@
+diff --git a/docs/PHASE_2_PROGRESS.md b/docs/PHASE_2_PROGRESS.md
+index 6608c20..2b4efd9 100644
+--- a/docs/PHASE_2_PROGRESS.md
++++ b/docs/PHASE_2_PROGRESS.md
+@@ -1,7 +1,8 @@
+ # Phase 2 Progress
+ 
+-- Last completed subphase: **2B — Animation Evaluator**
+-- Next subphase: **2C — Scene Renderer** (not started). It needs the sample package first.
++- Last completed subphase: **2C — Scene Renderer**
++- Next subphase: **2D** (not started): playback controller and global-frame mapping.
++- The sample package is still missing, so nothing has been verified against it. 2C is verified with the unit fixture only.
+ 
+ ## Phase 1 status (incomplete)
+ At the start of 2A (commit `dfc9e27`) the repository had the specification only. 2A added the part of Phase 1 it depends on.
+@@ -26,8 +27,16 @@ At the start of 2A (commit `dfc9e27`) the repository had the specification only.
+ - `RenderState` includes visible captions and the scene's fade alpha.
+ - TEST_PLAN cases covered: C2 (rotation values), C4-C14. Pivot positions (C1, C2, C3) need transforms.
+ 
++## 2C delivered
++- `mountScene(host, pkg, sceneId, { scale? })`: stage, planes, image, fill and character elements, part hierarchy, variants, element, part and plane opacity, camera and parallax, blur, blend modes, fade transitions.
++- Pure transform functions (`elementMatrix`, `cameraMatrix`, `partTransforms`) and fill paint as CSS gradients.
++- Package SVG is drawn through `<img>` object URLs and never inlined.
++- New error codes: `ASSET_INVALID`, `STATE_MISMATCH`, `RENDERER_DESTROYED`.
++- Browser tests (`pnpm test:browser`, Playwright 1.63.0, bundled Chromium, `--disable-gpu`, sRGB).
++- TEST_PLAN cases covered: C1-C3, V2-V5, V7-V11. V3, V4, V5, V7 use point samples against the formulas, not golden images.
++
+ ## Not yet built
+-Transforms and inherited opacity, renderer, playback, global-frame mapping, Studio UI.
++Captions, playback, global-frame mapping, Studio UI and browser preview.
+ 
+ ## Schema choices to approve
+ `PACKAGE_SPEC.md` leaves these open. The schemas chose:
+@@ -39,13 +48,21 @@ Transforms and inherited opacity, renderer, playback, global-frame mapping, Stud
+ 6. `position`, `pivot` and anchor coordinates use the x/y range of section 2.
+ 
+ ## Known limits
+-- Trusted packages only until ZIP, SVG and media checks exist. The renderer must not inline package SVG before then.
++- Trusted packages only until ZIP, SVG and media checks exist. The renderer does not inline package SVG.
+ - Audio rules that need the source length (trim, loop, polyphony) are not checked.
+ - Schema error messages for cues are generic.
+ 
++## Renderer limits
++- Captions are not drawn. A missing glyph must be a render error (spec section 12), which needs font parsing; `unsupported` reports `captions`.
++- V1 (SVG `clipPath`/`mask` golden image) and V6 (fonts) are not covered.
++- Tested in headless Chromium only.
++- A host page rule with `!important` can override the renderer's inline styles.
++
+ ## Verify
+ ```bash
+ corepack enable
+ pnpm install --frozen-lockfile
+ pnpm check
++pnpm --filter @cas/scene-runtime exec playwright install chromium
++pnpm --filter @cas/scene-runtime test:browser
+ ```
+diff --git a/packages/scene-runtime/README.md b/packages/scene-runtime/README.md
+index eeb6582..63a8779 100644
+--- a/packages/scene-runtime/README.md
++++ b/packages/scene-runtime/README.md
+@@ -2,7 +2,7 @@
+ 
+ Deterministic scene runtime. Uses a CAS-owned frame evaluator (ADR-003). Never executes package code.
+ 
+-Current state (Phase 2B): package loading, runtime model, asset resolution, errors, frame evaluator. No renderer yet.
++Current state (Phase 2C): package loading, runtime model, asset resolution, errors, frame evaluator, scene renderer. No playback yet.
+ 
+ ```ts
+ const pkg = await loadPackage(files); // Map<path, Uint8Array>; throws PackageLoadError
+@@ -13,3 +13,17 @@ pkg.assets.resolve('torso-base', 'svg').bytes;
+ `loadPackage` needs Web Crypto (Node 22, or a browser on HTTPS or localhost). Load trusted packages only: ZIP, SVG and media safety checks are not implemented.
+ 
+ `evaluate` is a pure function returning plain data. Part transforms are offsets from rest, and part opacity is not yet multiplied down the hierarchy.
++
++## Renderer
++
++```ts
++const renderer = await mountScene(host, pkg, 'scene-001'); // resolves when images are decoded; shows frame 0
++renderer.render(evaluate(pkg.scene('scene-001'), pkg.characters, 12));
++renderer.destroy(); // removes the DOM and revokes object URLs
++```
++
++The default size is the render profile; pass `{ scale }` for a smaller preview. One renderer draws one scene; to change scene, destroy it and mount the next. Captions are not drawn yet (`renderer.unsupported` says so). Package SVG is loaded through `<img>`, never inlined.
++
++## Tests
++
++`pnpm test` runs in Node. `pnpm test:browser` needs a built workspace and Chromium (`pnpm exec playwright install chromium`).
+diff --git a/packages/scene-runtime/package.json b/packages/scene-runtime/package.json
+index f8f9bf9..89dc919 100644
+--- a/packages/scene-runtime/package.json
++++ b/packages/scene-runtime/package.json
+@@ -12,13 +12,16 @@
+   "scripts": {
+     "build": "tsc -p tsconfig.build.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+-    "test": "vitest run"
++    "test": "vitest run",
++    "test:browser": "vitest run --config vitest.browser.config.ts"
+   },
+   "dependencies": {
+     "@cas/contracts": "workspace:*"
+   },
+   "devDependencies": {
+     "@types/node": "22.20.8",
++    "esbuild": "0.25.12",
++    "playwright": "1.63.0",
+     "typescript": "5.9.3",
+     "vitest": "3.2.7"
+   }
+diff --git a/packages/scene-runtime/src/errors.ts b/packages/scene-runtime/src/errors.ts
+index 720bece..4f3a1ed 100644
+--- a/packages/scene-runtime/src/errors.ts
++++ b/packages/scene-runtime/src/errors.ts
+@@ -1,6 +1,6 @@
+ import type { Issue } from '@cas/contracts';
+ 
+-export type RuntimeErrorCode = 'PACKAGE_INVALID' | 'ASSET_NOT_FOUND' | 'ASSET_TYPE' | 'SCENE_NOT_FOUND' | 'CHARACTER_NOT_FOUND' | 'FRAME_OUT_OF_RANGE';
++export type RuntimeErrorCode = 'PACKAGE_INVALID' | 'ASSET_NOT_FOUND' | 'ASSET_TYPE' | 'SCENE_NOT_FOUND' | 'CHARACTER_NOT_FOUND' | 'FRAME_OUT_OF_RANGE' | 'ASSET_INVALID' | 'STATE_MISMATCH' | 'RENDERER_DESTROYED';
+ 
+ export class RuntimeError extends Error {
+   override readonly name: string = 'RuntimeError';
+diff --git a/packages/scene-runtime/src/index.ts b/packages/scene-runtime/src/index.ts
+index 25091e1..bf3a167 100644
+--- a/packages/scene-runtime/src/index.ts
++++ b/packages/scene-runtime/src/index.ts
+@@ -5,3 +5,5 @@ export { RuntimeError, PackageLoadError, type RuntimeErrorCode } from './errors.
+ export { evaluate } from './evaluator/evaluate.js';
+ export { ease } from './evaluator/easing.js';
+ export type * from './evaluator/render-state.js';
++export { mountScene, type MountOptions, type SceneRenderer } from './renderer/render.js';
++export { apply, cameraMatrix, elementMatrix, multiply, partTransforms, type Matrix, type PartTransform, type Point } from './renderer/transforms.js';
+diff --git a/packages/scene-runtime/src/renderer/media.ts b/packages/scene-runtime/src/renderer/media.ts
+new file mode 100644
+index 0000000..ad60e23
+--- /dev/null
++++ b/packages/scene-runtime/src/renderer/media.ts
+@@ -0,0 +1,54 @@
++/**
++ * Turns package assets into object URLs for <img>. Package SVG is never inlined: as an
++ * image document it cannot run script or load external files, and its IDs cannot collide.
++ */
++import { RuntimeError } from '../errors.js';
++import type { ResolvedAsset } from '../assets.js';
++
++export interface ViewBox { readonly width: number; readonly height: number }
++
++export interface Media {
++  readonly url: string;
++  /** SVG only. */
++  readonly viewBox?: ViewBox;
++}
++
++const SVG_NS = 'http://www.w3.org/2000/svg';
++
++function prepareSvg(asset: ResolvedAsset): { blob: Blob; viewBox: ViewBox } {
++  const fail = (reason: string) => new RuntimeError('ASSET_INVALID', `SVG asset "${asset.id}" ${reason}`);
++  let text: string;
++  try {
++    text = new TextDecoder('utf-8', { fatal: true }).decode(asset.bytes);
++  } catch {
++    throw fail('is not UTF-8');
++  }
++  const document = new DOMParser().parseFromString(text, 'image/svg+xml');
++  const root = document.documentElement;
++  if (root.namespaceURI !== SVG_NS || root.localName !== 'svg' || document.getElementsByTagName('parsererror').length > 0) {
++    throw fail('is not a well-formed SVG document');
++  }
++
++  const declared = root.getAttribute('viewBox');
++  const numbers = declared === null
++    ? [0, 0, Number(root.getAttribute('width')), Number(root.getAttribute('height'))]
++    : declared.trim().split(/[\s,]+/).map(Number);
++  const [minX, minY, width, height] = numbers;
++  if (numbers.length !== 4 || !numbers.every(Number.isFinite) || !(width! > 0) || !(height! > 0)) {
++    throw fail('needs a viewBox');
++  }
++
++  // The element box decides the size on stage, so the intrinsic size follows the viewBox.
++  root.setAttribute('viewBox', `${minX} ${minY} ${width} ${height}`);
++  root.setAttribute('width', String(width));
++  root.setAttribute('height', String(height));
++  root.setAttribute('preserveAspectRatio', 'none');
++  const blob = new Blob([new XMLSerializer().serializeToString(document)], { type: asset.mimeType });
++  return { blob, viewBox: { width: width!, height: height! } };
++}
++
++export function createMedia(asset: ResolvedAsset): Media {
++  if (asset.type !== 'svg') return { url: URL.createObjectURL(new Blob([asset.bytes], { type: asset.mimeType })) };
++  const { blob, viewBox } = prepareSvg(asset);
++  return { url: URL.createObjectURL(blob), viewBox };
++}
+diff --git a/packages/scene-runtime/src/renderer/paint.ts b/packages/scene-runtime/src/renderer/paint.ts
+new file mode 100644
+index 0000000..6872e68
+--- /dev/null
++++ b/packages/scene-runtime/src/renderer/paint.ts
+@@ -0,0 +1,33 @@
++/**
++ * Fill paints as CSS backgrounds (PACKAGE_SPEC section 7). CSS gradients interpolate
++ * premultiplied colors, which the spec requires and SVG gradients do not do.
++ */
++import type { ElementState } from '../evaluator/render-state.js';
++
++type Paint = Extract<ElementState, { type: 'fill' }>['paint'];
++
++export function cssPaint(paint: Paint, width: number, height: number): { color: string; image: string } {
++  if (paint.type === 'solid') return { color: paint.color, image: 'none' };
++
++  if (paint.type === 'radial') {
++    const size = `ellipse ${paint.radiusX * width}px ${paint.radiusY * height}px`;
++    const center = `${paint.center.x * width}px ${paint.center.y * height}px`;
++    const stops = paint.stops.map((s) => `${s.color} ${s.offset * 100}%`).join(', ');
++    return { color: 'transparent', image: `radial-gradient(${size} at ${center}, ${stops})` };
++  }
++
++  // Linear: express the from->to projection, in box pixels, on the CSS gradient line.
++  const from = { x: paint.from.x * width, y: paint.from.y * height };
++  const dx = paint.to.x * width - from.x;
++  const dy = paint.to.y * height - from.y;
++  const length = Math.hypot(dx, dy);
++  const ux = dx / length;
++  const uy = dy / length;
++  // CSS centers its gradient line on the box and measures 0deg upwards, clockwise.
++  const lineLength = Math.abs(width * ux) + Math.abs(height * uy);
++  const start = { x: width / 2 - (ux * lineLength) / 2, y: height / 2 - (uy * lineLength) / 2 };
++  const fromAlong = (from.x - start.x) * ux + (from.y - start.y) * uy;
++  const angle = (Math.atan2(ux, -uy) * 180) / Math.PI;
++  const stops = paint.stops.map((s) => `${s.color} ${fromAlong + s.offset * length}px`).join(', ');
++  return { color: 'transparent', image: `linear-gradient(${angle}deg, ${stops})` };
++}
+diff --git a/packages/scene-runtime/src/renderer/render.ts b/packages/scene-runtime/src/renderer/render.ts
+new file mode 100644
+index 0000000..ec9de77
+--- /dev/null
++++ b/packages/scene-runtime/src/renderer/render.ts
+@@ -0,0 +1,219 @@
++/**
++ * Draws a RenderState with HTML and <img>. The DOM is built once per scene; render()
++ * then writes every value that can change, so the result never depends on earlier frames.
++ */
++import { RuntimeError } from '../errors.js';
++import { evaluate } from '../evaluator/evaluate.js';
++import type { ElementState, RenderState } from '../evaluator/render-state.js';
++import type { RuntimePackage } from '../model.js';
++import { createMedia, type Media, type ViewBox } from './media.js';
++import { cssPaint } from './paint.js';
++import { cameraMatrix, cssMatrix, elementMatrix, partTransforms } from './transforms.js';
++
++export interface MountOptions {
++  /** Screen pixels per stage pixel. Default: render profile width / stage width. */
++  readonly scale?: number;
++}
++
++export interface SceneRenderer {
++  readonly sceneId: string;
++  readonly scale: number;
++  /** Content of this scene that is not drawn yet. */
++  readonly unsupported: readonly 'captions'[];
++  /** Draws a state produced by evaluate() for this scene. */
++  render(state: RenderState): void;
++  destroy(): void;
++}
++
++/** Start from initial values so that page CSS cannot change compositing. */
++const RESET = 'all:initial;display:block;';
++const BOX = `${RESET}position:absolute;left:0;top:0;`;
++const SPRITE = `${BOX}transform-origin:0 0;`;
++
++interface PartNodes { readonly variants: ReadonlyMap<string, HTMLImageElement> }
++type ElementNodes =
++  | { readonly type: 'image' | 'fill'; readonly node: HTMLElement }
++  | { readonly type: 'character'; readonly node: HTMLElement; readonly parts: ReadonlyMap<string, PartNodes> };
++interface PlaneNodes {
++  readonly layer: HTMLElement;
++  readonly camera: HTMLElement;
++  readonly elements: ReadonlyMap<string, ElementNodes>;
++}
++
++function mismatch(what: string): RuntimeError {
++  return new RuntimeError('STATE_MISMATCH', `RenderState does not belong to this scene: ${what}`);
++}
++
++/**
++ * Mounts one scene into `host` and shows frame 0. Resolves when every image is decoded,
++ * so each later render() call is complete and synchronous.
++ */
++export async function mountScene(
++  host: HTMLElement,
++  pkg: RuntimePackage,
++  sceneId: string,
++  options: MountOptions = {},
++): Promise<SceneRenderer> {
++  const scene = pkg.scene(sceneId);
++  const stage = pkg.manifest.stage;
++  const scale = options.scale ?? pkg.renderProfile.width / stage.width;
++  if (!(scale > 0 && Number.isFinite(scale))) throw new RangeError(`Scale must be a positive number, got ${scale}`);
++
++  const document = host.ownerDocument;
++  const media = new Map<string, Media>();
++  const images: HTMLImageElement[] = [];
++  const release = () => media.forEach((m) => URL.revokeObjectURL(m.url));
++
++  const div = (style: string, parent: HTMLElement, data?: Record<string, string>) => {
++    const node = document.createElement('div');
++    node.style.cssText = style;
++    Object.assign(node.dataset, data);
++    parent.append(node);
++    return node;
++  };
++
++  const mediaFor = (assetId: string) => {
++    let found = media.get(assetId);
++    if (!found) media.set(assetId, (found = createMedia(pkg.assets.resolve(assetId, 'svg', 'image'))));
++    return found;
++  };
++
++  const sprite = (assetId: string, width: number, height: number, parent: HTMLElement) => {
++    const node = document.createElement('img');
++    node.style.cssText = `${SPRITE}width:${width}px;height:${height}px;`;
++    node.alt = '';
++    node.draggable = false;
++    node.dataset['asset'] = assetId;
++    node.src = mediaFor(assetId).url;
++    parent.append(node);
++    images.push(node);
++    return node;
++  };
++
++  /** All variants of a part share one viewBox starting at 0 0 (spec section 6). */
++  const partViewBox = (partId: string, assetIds: readonly string[]): ViewBox => {
++    const boxes = assetIds.map((id) => mediaFor(id).viewBox!);
++    const first = boxes[0]!;
++    if (boxes.some((b) => b.width !== first.width || b.height !== first.height)) {
++      throw new RuntimeError('ASSET_INVALID', `Variants of part "${partId}" have different viewBox sizes`);
++    }
++    return first;
++  };
++
++  const root = document.createElement('div');
++  root.style.cssText = `${RESET}position:relative;overflow:hidden;width:${stage.width * scale}px;height:${stage.height * scale}px;`;
++  root.dataset['casScene'] = sceneId;
++
++  try {
++    // The stage rectangle clips; the isolated stage is the backdrop for blend modes.
++    const canvas = div(
++      `${SPRITE}overflow:hidden;isolation:isolate;width:${stage.width}px;height:${stage.height}px;transform:scale(${scale});`,
++      root,
++    );
++    const first = evaluate(scene, pkg.characters, 0);
++
++    const planes = new Map<string, PlaneNodes>(first.planes.map((plane) => {
++      // Blur, opacity and blend are on the layer; the camera is inside, so zoom does not scale blur.
++      const layer = div(`${BOX}isolation:isolate;width:${stage.width}px;height:${stage.height}px;`, canvas, { plane: plane.id });
++      const camera = div(SPRITE, layer);
++      const elements = new Map<string, ElementNodes>(plane.elements.map((element) => {
++        if (element.type === 'image') {
++          const node = sprite(element.assetId, element.width, element.height, camera);
++          node.dataset['element'] = element.id;
++          return [element.id, { type: 'image', node }];
++        }
++        if (element.type === 'fill') {
++          const node = div(`${SPRITE}width:${element.width}px;height:${element.height}px;`, camera, { element: element.id });
++          const paint = cssPaint(element.paint, element.width, element.height);
++          node.style.backgroundColor = paint.color;
++          node.style.backgroundImage = paint.image;
++          node.style.backgroundRepeat = 'no-repeat';
++          return [element.id, { type: 'fill', node }];
++        }
++        // One wrapper per character, so element opacity applies to the finished figure.
++        const node = div(BOX, camera, { element: element.id });
++        const character = pkg.character(element.characterId);
++        const parts = new Map<string, PartNodes>(element.parts.map((part) => {
++          const declared = character.parts.get(part.id)!.variants;
++          const box = partViewBox(part.id, Object.values(declared));
++          const variants = new Map(Object.entries(declared).map(([name, assetId]) => {
++            const image = sprite(assetId, box.width, box.height, node);
++            image.dataset['part'] = part.id;
++            image.dataset['variant'] = name;
++            return [name, image] as const;
++          }));
++          return [part.id, { variants }];
++        }));
++        return [element.id, { type: 'character', node, parts }];
++      }));
++      return [plane.id, { layer, camera, elements }];
++    }));
++
++    const fade = div(`${BOX}width:${stage.width}px;height:${stage.height}px;background-color:#000;`, canvas, { fade: '' });
++
++    const drawElement = (element: ElementState, nodes: ElementNodes) => {
++      const { style } = nodes.node;
++      style.display = element.visible ? 'block' : 'none';
++      style.opacity = String(element.opacity);
++      if (nodes.type !== 'character') {
++        style.transform = cssMatrix(elementMatrix(element));
++        return;
++      }
++      if (element.type !== 'character') throw mismatch(`element "${element.id}" changed type`);
++      const transforms = partTransforms(element);
++      for (const part of element.parts) {
++        const variants = nodes.parts.get(part.id)?.variants;
++        if (!variants?.has(part.variant)) throw mismatch(`part "${part.id}" variant "${part.variant}"`);
++        const { matrix, opacity } = transforms.get(part.id)!;
++        for (const [name, image] of variants) {
++          image.style.display = name === part.variant ? 'block' : 'none';
++          image.style.transform = cssMatrix(matrix);
++          image.style.opacity = String(opacity);
++        }
++      }
++    };
++
++    let destroyed = false;
++    const render = (state: RenderState) => {
++      if (destroyed) throw new RuntimeError('RENDERER_DESTROYED', `Renderer of "${sceneId}" was destroyed`);
++      if (state.sceneId !== sceneId) throw mismatch(`scene "${state.sceneId}"`);
++      canvas.style.backgroundColor = state.backgroundColor;
++      for (const plane of state.planes) {
++        const nodes = planes.get(plane.id);
++        if (!nodes) throw mismatch(`plane "${plane.id}"`);
++        nodes.layer.style.opacity = String(plane.opacity);
++        nodes.layer.style.mixBlendMode = plane.blendMode;
++        nodes.layer.style.filter = plane.blur > 0 ? `blur(${plane.blur}px)` : 'none';
++        nodes.camera.style.transform = cssMatrix(cameraMatrix(state.camera, plane.parallax, stage));
++        for (const element of plane.elements) {
++          const target = nodes.elements.get(element.id);
++          if (!target) throw mismatch(`element "${element.id}"`);
++          drawElement(element, target);
++        }
++      }
++      fade.style.opacity = String(state.fadeAlpha);
++    };
++
++    render(first);
++    await Promise.all(images.map((image) => image.decode().catch(() => {
++      throw new RuntimeError('ASSET_INVALID', `Asset "${image.dataset['asset']}" cannot be decoded as an image`);
++    })));
++    host.append(root);
++
++    return Object.freeze({
++      sceneId,
++      scale,
++      unsupported: Object.freeze(scene.data.captions.length > 0 ? (['captions'] as const) : []),
++      render,
++      destroy() {
++        if (destroyed) return;
++        destroyed = true;
++        root.remove();
++        release();
++      },
++    });
++  } catch (error) {
++    release();
++    throw error;
++  }
++}
+diff --git a/packages/scene-runtime/src/renderer/transforms.ts b/packages/scene-runtime/src/renderer/transforms.ts
+new file mode 100644
+index 0000000..37a03ad
+--- /dev/null
++++ b/packages/scene-runtime/src/renderer/transforms.ts
+@@ -0,0 +1,75 @@
++/** Matrices and inherited opacity of PACKAGE_SPEC section 8. Pure: no DOM. */
++import type { CameraState, ElementState, PartState, TransformState } from '../evaluator/render-state.js';
++
++/** [a, b, c, d, e, f], in the order of CSS and SVG `matrix()`. */
++export type Matrix = readonly [number, number, number, number, number, number];
++export interface Point { readonly x: number; readonly y: number }
++
++/** m · n: n applies first. */
++export function multiply(m: Matrix, n: Matrix): Matrix {
++  return [
++    m[0] * n[0] + m[2] * n[1],
++    m[1] * n[0] + m[3] * n[1],
++    m[0] * n[2] + m[2] * n[3],
++    m[1] * n[2] + m[3] * n[3],
++    m[0] * n[4] + m[2] * n[5] + m[4],
++    m[1] * n[4] + m[3] * n[5] + m[5],
++  ];
++}
++
++export function apply(m: Matrix, p: Point): Point {
++  return { x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] };
++}
++
++/** T(x, y) · R(rotation) · S(scaleX, scaleY) · T(-originX, -originY). Rotation is clockwise degrees. */
++function place(x: number, y: number, t: TransformState, originX: number, originY: number): Matrix {
++  const radians = (t.rotation * Math.PI) / 180;
++  const cos = Math.cos(radians);
++  const sin = Math.sin(radians);
++  const a = cos * t.scaleX;
++  const b = sin * t.scaleX;
++  const c = -sin * t.scaleY;
++  const d = cos * t.scaleY;
++  return [a, b, c, d, x - (a * originX + c * originY), y - (b * originX + d * originY)];
++}
++
++export function elementMatrix(element: ElementState): Matrix {
++  return place(element.x, element.y, element, element.anchorX * element.width, element.anchorY * element.height);
++}
++
++/** M_cam for a plane with parallax p: T(C) · S(zoom^p) · T(-C - p·(camera - C)). */
++export function cameraMatrix(camera: CameraState, parallax: number, stage: { width: number; height: number }): Matrix {
++  const cx = stage.width / 2;
++  const cy = stage.height / 2;
++  const s = camera.zoom ** parallax;
++  return [s, 0, 0, s, cx + s * (-cx - parallax * (camera.x - cx)), cy + s * (-cy - parallax * (camera.y - cy))];
++}
++
++export interface PartTransform {
++  /** Part asset coordinates to stage coordinates (before the camera). */
++  readonly matrix: Matrix;
++  /** Own opacity multiplied by every ancestor's. */
++  readonly opacity: number;
++}
++
++export function partTransforms(element: Extract<ElementState, { type: 'character' }>): Map<string, PartTransform> {
++  const byId = new Map(element.parts.map((p) => [p.id, p]));
++  const result = new Map<string, PartTransform>();
++  const root: PartTransform = { matrix: elementMatrix(element), opacity: 1 };
++  const visit = (part: PartState): PartTransform => {
++    const known = result.get(part.id);
++    if (known) return known;
++    // Loading rejects cycles and unknown parents.
++    const parent = part.parentId === null ? root : visit(byId.get(part.parentId)!);
++    const local = place(part.position.x + part.x, part.position.y + part.y, part, part.pivot.x, part.pivot.y);
++    const transform = { matrix: multiply(parent.matrix, local), opacity: parent.opacity * part.opacity };
++    result.set(part.id, transform);
++    return transform;
++  };
++  element.parts.forEach(visit);
++  return result;
++}
++
++export function cssMatrix(m: Matrix): string {
++  return `matrix(${m.join(', ')})`;
++}
+diff --git a/packages/scene-runtime/tests/browser/entry.ts b/packages/scene-runtime/tests/browser/entry.ts
+new file mode 100644
+index 0000000..6e87e9a
+--- /dev/null
++++ b/packages/scene-runtime/tests/browser/entry.ts
+@@ -0,0 +1,4 @@
++/** Bundled into the test page. Exposes the public runtime API only. */
++import * as runtime from '../../src/index.js';
++
++Object.assign(globalThis, { cas: runtime });
+diff --git a/packages/scene-runtime/tests/browser/harness.ts b/packages/scene-runtime/tests/browser/harness.ts
+new file mode 100644
+index 0000000..d7ccf0d
+--- /dev/null
++++ b/packages/scene-runtime/tests/browser/harness.ts
+@@ -0,0 +1,116 @@
++/** Runs the bundled runtime in headless Chromium and reads back pixels. */
++import { createHash } from 'node:crypto';
++import { fileURLToPath } from 'node:url';
++import { build } from 'esbuild';
++import { chromium, type Browser, type Page } from 'playwright';
++import { makeFiles, type Documents } from '../fixture.js';
++
++export const W = 200;
++export const H = 400;
++export type Rgb = [number, number, number];
++
++const svg = (w: number, h: number, body: string) =>
++  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}">${body}</svg>`;
++export const rect = (w: number, h: number, color: string) => svg(w, h, `<rect width="${w}" height="${h}" fill="${color}"/>`);
++export { svg };
++
++export const fill = (id: string, x: number, y: number, width: number, height: number, color: string, extra: object = {}) =>
++  ({ id, type: 'fill', x, y, width, height, paint: { type: 'solid', color }, ...extra });
++export const plane = (id: string, elements: object[], extra: object = {}) =>
++  ({ id, role: 'mid', parallax: 1, elements, ...extra });
++
++export interface SceneSpec {
++  planes: object[];
++  background?: string;
++  camera?: { x: number; y: number; zoom: number };
++  cues?: object[];
++}
++
++/** The unit fixture on a 200×400 stage with scene-001 replaced. */
++export function files(spec: SceneSpec, edit?: (d: Documents) => void): Record<string, string> {
++  const map = makeFiles((d) => {
++    d.manifest.stage = { width: W, height: H };
++    d.manifest.scenes[0].transitionIn = { type: 'cut' };
++    Object.assign(d.profile, { width: W, height: H });
++    const [first, second] = d.scenes;
++    Object.assign(first, {
++      backgroundColor: spec.background ?? '#000000',
++      camera: spec.camera ?? { x: W / 2, y: H / 2, zoom: 1 },
++      planes: spec.planes,
++      cues: spec.cues ?? [],
++    });
++    second.camera = { x: W / 2, y: H / 2, zoom: 1 };
++    second.planes = [];
++    second.cues = [];
++    edit?.(d);
++    // Tests may change media, so declared sizes and hashes are recomputed.
++    for (const asset of d.assetIndex.assets) {
++      const bytes = Buffer.from(d.media[asset.path]!);
++      asset.bytes = bytes.length;
++      asset.sha256 = createHash('sha256').update(bytes).digest('hex');
++    }
++  });
++  return Object.fromEntries(Array.from(map, ([path, bytes]) => [path, Buffer.from(bytes).toString('base64')]));
++}
++
++export async function startBrowser() {
++  const bundle = await build({
++    entryPoints: [fileURLToPath(new URL('./entry.ts', import.meta.url))],
++    bundle: true, format: 'iife', platform: 'browser', write: false,
++  });
++  const script = bundle.outputFiles[0]!.text;
++  const browser: Browser = await chromium.launch({ args: ['--force-color-profile=srgb', '--disable-gpu'] });
++
++  return {
++    close: () => browser.close(),
++    async page(): Promise<Page> {
++      const page = await browser.newPage({ viewport: { width: 400, height: 800 }, deviceScaleFactor: 1 });
++      // A https origin for Web Crypto. Every other request fails: scenes need no network.
++      await page.route('**/*', (route) => (route.request().url() === 'https://cas.test/'
++        ? route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"><div id="host"></div>' })
++        : route.abort()));
++      await page.goto('https://cas.test/');
++      await page.addScriptTag({ content: script });
++      return page;
++    },
++  };
++}
++
++/** Loads the files in the page and mounts scene-001 as window.renderer. */
++export async function mount(page: Page, packageFiles: Record<string, string>, options: { scale?: number; sceneId?: string } = {}) {
++  await page.evaluate(async ({ packageFiles, options }) => {
++    const w = window as any;
++    const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
++    w.renderer?.destroy();
++    w.pkg = await w.cas.loadPackage(new Map(Object.entries(packageFiles).map(([p, b]) => [p, bytes(b)])));
++    w.renderer = await w.cas.mountScene(
++      document.getElementById('host'), w.pkg, options.sceneId ?? 'scene-001',
++      options.scale === undefined ? {} : { scale: options.scale },
++    );
++  }, { packageFiles, options });
++}
++
++export async function show(page: Page, frame: number): Promise<void> {
++  await page.evaluate((frame) => {
++    const w = window as any;
++    w.renderer.render(w.cas.evaluate(w.pkg.scene(w.renderer.sceneId), w.pkg.characters, frame));
++  }, frame);
++}
++
++export const screenshot = (page: Page, width = W, height = H) => page.screenshot({ clip: { x: 0, y: 0, width, height } });
++
++export async function pixels(page: Page, points: [number, number][], width = W, height = H): Promise<Rgb[]> {
++  const png = (await screenshot(page, width, height)).toString('base64');
++  return page.evaluate(async ({ png, points }) => {
++    const image = new Image();
++    image.src = `data:image/png;base64,${png}`;
++    // data: URLs are not routed, so this decodes without network access.
++    await image.decode();
++    const canvas = document.createElement('canvas');
++    canvas.width = image.width;
++    canvas.height = image.height;
++    const context = canvas.getContext('2d')!;
++    context.drawImage(image, 0, 0);
++    return points.map(([x, y]) => Array.from(context.getImageData(x, y, 1, 1).data.slice(0, 3)) as [number, number, number]);
++  }, { png, points });
++}
+diff --git a/packages/scene-runtime/tests/browser/render.test.ts b/packages/scene-runtime/tests/browser/render.test.ts
+new file mode 100644
+index 0000000..ae7dbc2
+--- /dev/null
++++ b/packages/scene-runtime/tests/browser/render.test.ts
+@@ -0,0 +1,385 @@
++import { createHash } from 'node:crypto';
++import type { Page } from 'playwright';
++import { afterAll, beforeAll, describe, expect, it } from 'vitest';
++import type { Documents } from '../fixture.js';
++import { fill, files, H, mount, pixels, plane, rect, screenshot, show, startBrowser, svg, W, type Rgb } from './harness.js';
++
++let browser: Awaited<ReturnType<typeof startBrowser>>;
++let page: Page;
++beforeAll(async () => { browser = await startBrowser(); page = await browser.page(); });
++afterAll(async () => { await browser?.close(); });
++
++function near(actual: Rgb, expected: number[], tolerance = 2) {
++  const off = actual.some((v, i) => Math.abs(v - expected[i]!) > tolerance);
++  expect(off, `got ${actual}, expected ${expected.map(Math.round)} ±${tolerance}`).toBe(false);
++}
++const RED = [255, 0, 0];
++const GREEN = [0, 255, 0];
++const BLUE = [0, 0, 255];
++const BLACK = [0, 0, 0];
++const WHITE = [255, 255, 255];
++
++const background = (color: string) => fill('bg', W / 2, H / 2, W, H, color);
++
++/** Character fixture with one color per part. Canvas 200×400, anchor bottom center at (100,400). */
++const colored = (d: Documents) => {
++  const size: Record<string, [number, number, string]> = {
++    'torso-base': [100, 100, '#ff0000'], 'head-base': [80, 80, '#00ff00'], 'arm-base': [20, 120, '#0000ff'],
++    'hand-open': [20, 20, '#ffff00'], 'hand-fist': [20, 20, '#ff00ff'],
++    'mouth-normal': [20, 10, '#000000'], 'mouth-open': [20, 10, '#ffffff'],
++    'eyes-normal': [40, 10, '#00ffff'], 'eyes-wide': [40, 10, '#808080'],
++  };
++  for (const [id, [w, h, color]] of Object.entries(size)) d.media[`characters/test-mannequin/parts/${id}.svg`] = rect(w, h, color);
++};
++const actor = (extra: object = {}) => ({ id: 'actor', type: 'character', characterId: 'test-mannequin', x: 100, y: 400, ...extra });
++const character = (spec: { element?: object; cues?: object[] } = {}, edit?: (d: Documents) => void) =>
++  files({ planes: [plane('stage', [actor(spec.element)])], cues: spec.cues ?? [] }, (d) => { colored(d); edit?.(d); });
++
++// Pivots at rest: torso (100,250), head (100,150), arm (140,170), hand (140,260).
++const AT = { torso: [80, 230], head: [70, 100], arm: [145, 255], hand: [140, 270], mouth: [100, 135], eyes: [100, 110] } satisfies Record<string, [number, number]>;
++
++describe('stage and layers', () => {
++  it('sizes the stage from the render profile and the scale option, and clips to it', async () => {
++    const spec = files({ background: '#102030', planes: [plane('p', [fill('big', 100, 400, 1000, 100, '#ff0000')])] });
++    await mount(page, spec);
++    expect(await page.locator('#host > div').boundingBox()).toMatchObject({ width: W, height: H });
++    const [inside, outside] = await pixels(page, [[5, 5], [300, 390]], 400, H);
++    near(inside!, [16, 32, 48]);
++    near(outside!, WHITE);
++    await mount(page, spec, { scale: 0.5 });
++    expect(await page.locator('#host > div').boundingBox()).toMatchObject({ width: 100, height: 200 });
++  });
++
++  it('paints planes back to front and elements in list order', async () => {
++    await mount(page, files({ planes: [
++      plane('back', [fill('a', 100, 100, 100, 100, '#ff0000'), fill('b', 120, 100, 100, 100, '#00ff00')]),
++      plane('front', [fill('c', 140, 100, 60, 60, '#0000ff')]),
++    ] }));
++    const [a, b, c] = await pixels(page, [[60, 100], [90, 100], [130, 100]]);
++    near(a!, RED); near(b!, GREEN); near(c!, BLUE);
++  });
++
++  it('applies anchor, rotation, scale and visibility', async () => {
++    await mount(page, files({
++      planes: [plane('p', [
++        fill('turned', 100, 100, 80, 20, '#ff0000', { anchorX: 0, anchorY: 0, rotation: 90 }),
++        fill('mirrored', 100, 200, 40, 20, '#00ff00', { anchorX: 0, anchorY: 0, scaleX: -2 }),
++        fill('hidden', 100, 300, 40, 40, '#0000ff', { visible: false }),
++      ])],
++      cues: [{ id: 'on', type: 'set', target: { elementId: 'hidden' }, property: 'visible', startFrame: 5, to: true }],
++    }));
++    const points: [number, number][] = [[90, 140], [110, 140], [30, 210], [130, 210], [100, 300]];
++    const [down, right, left, unmirrored, hidden] = await pixels(page, points);
++    near(down!, RED); near(right!, BLACK); near(left!, GREEN); near(unmirrored!, BLACK); near(hidden!, BLACK);
++    await show(page, 5);
++    near((await pixels(page, [[100, 300]]))[0]!, BLUE);
++  });
++
++  it('stretches SVG images to the element box', async () => {
++    await mount(page, files(
++      { planes: [plane('p', [{ id: 'img', type: 'image', assetId: 'torso-base', x: 100, y: 200, width: 180, height: 40 }])] },
++      colored,
++    ));
++    const [left, right, above] = await pixels(page, [[15, 200], [185, 200], [100, 170]]);
++    near(left!, RED); near(right!, RED); near(above!, BLACK);
++  });
++});
++
++describe('raster and captions', () => {
++  it('stretches a PNG image to the element box', async () => {
++    const spec = character();
++    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4XmNk+M/AwMDABCIYGAAMHgEDvep2xQAAAABJRU5ErkJggg==', 'base64');
++    const read = (path: string) => JSON.parse(Buffer.from(spec[path]!, 'base64').toString());
++    const write = (path: string, value: object) => { spec[path] = Buffer.from(JSON.stringify(value)).toString('base64'); };
++    const assets = read('assets.json');
++    assets.assets.push({ id: 'pix', type: 'image', path: 'props/pix.png', bytes: png.length, sha256: createHash('sha256').update(png).digest('hex') });
++    write('assets.json', assets);
++    const scene = read('scenes/scene-001.json');
++    scene.planes[0].elements.push({ id: 'img', type: 'image', assetId: 'pix', x: 100, y: 50, width: 160, height: 40 });
++    write('scenes/scene-001.json', scene);
++    spec['props/pix.png'] = png.toString('base64');
++    await mount(page, spec);
++    for (const p of await pixels(page, [[30, 40], [170, 60]])) near(p, GREEN);
++  });
++
++  it('reports captions as not drawn', async () => {
++    await mount(page, character({}, (d) => {
++      d.media['fonts/a.woff2'] = 'not a real font';
++      d.assetIndex.assets.push({ id: 'font-a', type: 'font', path: 'fonts/a.woff2', bytes: 0, sha256: '' });
++      d.scenes[0].captions = [{ id: 'c', startFrame: 0, durationFrames: 10, text: 'Halo', fontAssetId: 'font-a', fontSize: 20, color: '#FFFFFF', y: 300 }];
++    }));
++    expect(await page.evaluate(() => (window as any).renderer.unsupported)).toEqual(['captions']);
++  });
++});
++
++describe('camera and parallax (V8)', () => {
++  it.each([
++    [0, 1], [0.5, 1], [1, 1], [2, 1], [0, 4], [0.5, 4], [1, 0.25], [2, 4],
++  ])('parallax %s, zoom %s', async (parallax, zoom) => {
++    const camera = { x: 110, y: 195, zoom };
++    await mount(page, files({ camera, planes: [plane('p', [fill('marker', 100, 200, 10, 10, '#ff0000')], { parallax })] }));
++    const box = await page.locator('[data-element="marker"]').evaluate((n) => n.getBoundingClientRect().toJSON());
++    const s = zoom ** parallax;
++    expect(box.x + box.width / 2).toBeCloseTo(100 + s * (100 - 100 - parallax * 10), 0);
++    expect(box.y + box.height / 2).toBeCloseTo(200 + s * (200 - 200 - parallax * -5), 0);
++    expect(box.width).toBeCloseTo(10 * s, 0);
++  });
++
++  it('follows animated camera cues', async () => {
++    await mount(page, files({
++      planes: [plane('near', [fill('n', 100, 100, 20, 20, '#ff0000')]), plane('far', [fill('f', 100, 300, 20, 20, '#00ff00')], { parallax: 0.5 })],
++      cues: [{ id: 'pan', type: 'tween', target: { camera: true }, property: 'x', startFrame: 0, durationFrames: 10, to: 180, easing: 'linear' }],
++    }));
++    await show(page, 10);
++    const [near1, far, gone] = await pixels(page, [[20, 100], [60, 300], [100, 100]]);
++    near(near1!, RED); near(far!, GREEN); near(gone!, BLACK);
++  });
++});
++
++describe('fill paint (V3, V4)', () => {
++  const box = (paint: object, extra: object = {}) =>
++    files({ planes: [plane('p', [{ id: 'g', type: 'fill', x: 100, y: 200, width: 160, height: 80, paint, ...extra }])] });
++  const gray = (t: number) => Array(3).fill(255 * Math.min(1, Math.max(0, t)));
++
++  it('projects a diagonal linear gradient in box pixels, also when rotated', async () => {
++    const paint = { type: 'linear', from: { x: 0.25, y: 0.25 }, to: { x: 0.75, y: 0.75 },
++      stops: [{ offset: 0, color: '#000000' }, { offset: 1, color: '#FFFFFF' }] };
++    const samples: [number, number][] = [[20, 20], [60, 30], [80, 40], [100, 50], [150, 70]];
++    // from (40,20) to (120,60) in box pixels.
++    const t = ([x, y]: [number, number]) => ((x + 0.5 - 40) * 80 + (y + 0.5 - 20) * 40) / (80 * 80 + 40 * 40);
++    await mount(page, box(paint));
++    const flat = await pixels(page, samples.map(([x, y]) => [20 + x, 160 + y]));
++    samples.forEach((p, i) => near(flat[i]!, gray(t(p)), 3));
++    // Turned 180 degrees about the center, the same box points land opposite.
++    await mount(page, box(paint, { rotation: 180 }));
++    const turned = await pixels(page, samples.map(([x, y]) => [179 - x, 239 - y]));
++    samples.forEach((p, i) => near(turned[i]!, gray(t(p)), 3));
++  });
++
++  it('draws elliptical radial gradients', async () => {
++    await mount(page, box({ type: 'radial', center: { x: 0.5, y: 0.5 }, radiusX: 0.5, radiusY: 0.5,
++      stops: [{ offset: 0, color: '#FFFFFF' }, { offset: 1, color: '#000000' }] }));
++    const samples: [number, number][] = [[120, 200], [100, 220], [60, 180]];
++    const got = await pixels(page, samples);
++    samples.forEach(([x, y], i) => near(got[i]!, gray(1 - Math.hypot((x + 0.5 - 100) / 80, (y + 0.5 - 200) / 40)), 3));
++  });
++
++  it('interpolates premultiplied colors', async () => {
++    await mount(page, box({ type: 'linear', from: { x: 0, y: 0 }, to: { x: 1, y: 0 },
++      stops: [{ offset: 0, color: '#FF0000FF' }, { offset: 1, color: '#0000FF00' }] }));
++    const t = (100.5 - 20) / 160;
++    // Straight-alpha interpolation would leak blue into the middle.
++    near((await pixels(page, [[100, 200]]))[0]!, [255 * (1 - t), 0, 0]);
++  });
++});
++
++describe('compositing (V7)', () => {
++  it.each([['normal', 0.65], ['multiply', 0.6], ['screen', 0.85]])('%s plane over 0.8 with half alpha', async (blendMode, expected) => {
++    for (const extra of [{}, { opacity: 0.5, blur: 4 }]) {
++      // Alpha 0.5 comes from the color, or from the plane when it also blurs.
++      const color = 'opacity' in extra ? '#808080' : '#80808080';
++      await mount(page, files({ background: '#CCCCCC', planes: [plane('p', [fill('f', 100, 200, 400, 600, color)], { blendMode, ...extra })] }));
++      near((await pixels(page, [[100, 200]]))[0]!, Array(3).fill(expected * 255));
++    }
++  });
++
++  it('applies plane opacity to the plane as one group', async () => {
++    await mount(page, files({ planes: [plane('p', [fill('a', 100, 200, 80, 80, '#ff0000'), fill('b', 100, 200, 80, 80, '#00ff00')], { opacity: 0.5 })] }));
++    near((await pixels(page, [[100, 200]]))[0]!, [0, 128, 0]);
++  });
++});
++
++describe('blur (V5)', () => {
++  /** Gaussian step response. */
++  const cdf = (z: number) => {
++    const t = 1 / (1 + 0.2316419 * Math.abs(z));
++    const tail = Math.exp((-z * z) / 2) / Math.sqrt(2 * Math.PI) * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
++    return z >= 0 ? 1 - tail : tail;
++  };
++  const half = (sigma: number, camera = { x: 100, y: 200, zoom: 1 }) =>
++    files({ camera, planes: [plane('p', [fill('f', 0, 200, 200, 1200, '#ffffff')], { blur: sigma })] });
++  // The white area ends at x = 100 (camera zoom 1), or at x = -100 + 100 * 2 = 100 (zoom 2).
++  const offsets = [-20, -10, 0, 10, 20];
++
++  it.each([1, 2])('has a sigma in screen pixels at camera zoom %s', async (zoom) => {
++    await mount(page, half(10, { x: 100, y: 200, zoom }));
++    const got = await pixels(page, offsets.map((d) => [100 + d, 200]));
++    offsets.forEach((d, i) => near(got[i]!, Array(3).fill(255 * (1 - cdf((d + 0.5) / 10))), 4));
++  });
++
++  it('scales with the output scale', async () => {
++    await mount(page, half(10), { scale: 2 });
++    const got = await pixels(page, offsets.map((d) => [200 + d * 2, 400]), 400, 800);
++    offsets.forEach((d, i) => near(got[i]!, Array(3).fill(255 * (1 - cdf((d * 2 + 0.5) / 20))), 4));
++  });
++
++  it('does not fade at the stage edge when content extends past it', async () => {
++    await mount(page, files({ planes: [plane('p', [fill('f', 100, 200, 600, 1200, '#ffffff')], { blur: 16 })] }));
++    for (const p of await pixels(page, [[0, 0], [199, 200], [100, 399]])) near(p, WHITE);
++  });
++});
++
++describe('characters', () => {
++  it('places the hierarchy, mirrored or not, in draw order', async () => {
++    await mount(page, character());
++    const names = Object.keys(AT) as (keyof typeof AT)[];
++    const got = await pixels(page, names.map((n) => AT[n]));
++    const colors = { torso: RED, head: GREEN, arm: BLUE, hand: [255, 255, 0], mouth: BLACK, eyes: [0, 255, 255] };
++    names.forEach((n, i) => near(got[i]!, colors[n]));
++    // Torso draws over the arm (drawOrder 10 over 5) where both cover (145,200).
++    near((await pixels(page, [[145, 175]]))[0]!, RED);
++    await mount(page, character({ element: { scaleX: -1 } }));
++    near((await pixels(page, [[55, 255]]))[0]!, BLUE);
++  });
++
++  it('moves children with their parent', async () => {
++    await mount(page, character({ cues: [{ id: 'w', type: 'tween', target: { elementId: 'actor', partId: 'arm' },
++      property: 'rotation', startFrame: 0, durationFrames: 10, to: -90, easing: 'linear' }] }));
++    await show(page, 10);
++    // Hand pivot turns from 90 below the arm pivot to 90 to its right: (230,170), off stage.
++    near((await pixels(page, [AT.hand]))[0]!, BLACK);
++    const box = await page.locator('[data-part="hand"][data-variant="open"]').evaluate((n) => n.getBoundingClientRect().toJSON());
++    expect([box.x, box.y, box.width, box.height].map(Math.round)).toEqual([230, 160, 20, 20]);
++  });
++
++  it('switches pose and expression variants', async () => {
++    await mount(page, character({ cues: [
++      { id: 'e', type: 'expression', target: { elementId: 'actor' }, expression: 'scared', startFrame: 5 },
++      { id: 'h', type: 'set', target: { elementId: 'actor', partId: 'hand' }, property: 'variant', startFrame: 5, to: 'fist' },
++    ] }));
++    const points = [AT.mouth, AT.eyes, AT.hand];
++    await show(page, 5);
++    const changed = await pixels(page, points);
++    near(changed[0]!, WHITE); near(changed[1]!, [128, 128, 128]); near(changed[2]!, [255, 0, 255]);
++    await show(page, 4);
++    near((await pixels(page, points))[0]!, BLACK);
++  });
++
++  it('applies element opacity to the finished figure, without see-through joints (V9)', async () => {
++    await mount(page, character({ element: { opacity: 0.5 } }));
++    // Torso over arm at (145,200): only the torso color, at half strength.
++    near((await pixels(page, [[145, 200]]))[0]!, [128, 0, 0]);
++  });
++
++  it('applies part opacity to each part separately', async () => {
++    await mount(page, character({ cues: [{ id: 'o', type: 'set', target: { elementId: 'actor', partId: 'torso' }, property: 'opacity', startFrame: 0, to: 0.5 }] }));
++    // Inherited 0.5 on torso and arm: the arm shows through the torso.
++    near((await pixels(page, [[145, 200]]))[0]!, [128, 0, 64]);
++  });
++});
++
++describe('transitions (V10)', () => {
++  const faded = (durationFrames: number) => files({ background: '#ffffff', planes: [] }, (d) => {
++    d.scenes[0].planes = [plane('p', [background('#ffffff'), actor({ visible: false })])];
++    d.manifest.scenes[0].transitionIn = { type: 'fade', durationFrames };
++  });
++
++  it('fades from black', async () => {
++    await mount(page, faded(4));
++    for (const [frame, value] of [[0, 0], [1, 64], [2, 128], [4, 255]] as const) {
++      await show(page, frame);
++      near((await pixels(page, [[100, 200]]))[0]!, Array(3).fill(value));
++    }
++  });
++
++  it('fades out to a fully black last frame, then the next scene mounts', async () => {
++    const spec = files({ planes: [plane('p', [background('#ffffff'), actor({ visible: false })])] },
++      (d) => { d.manifest.scenes[0].transitionOut = { type: 'fade', durationFrames: 60 }; d.scenes[1].backgroundColor = '#0000ff'; });
++    await mount(page, spec);
++    await show(page, 59);
++    near((await pixels(page, [[100, 200]]))[0]!, BLACK);
++    await mount(page, spec, { sceneId: 'scene-002' });
++    near((await pixels(page, [[100, 200]]))[0]!, BLUE);
++  });
++});
++
++describe('determinism (V11)', () => {
++  it('gives the same pixels forward, backward, shuffled and freshly mounted', async () => {
++    const spec = files({
++      background: '#203040',
++      planes: [
++        plane('far', [fill('f', 60, 100, 90, 90, '#884422', { rotation: 17 })], { parallax: 0.4, blur: 3 }),
++        plane('stage', [actor({ opacity: 0.8 })]),
++      ],
++      cues: [
++        { id: 'z', type: 'tween', target: { camera: true }, property: 'zoom', startFrame: 0, durationFrames: 40, to: 1.7, easing: 'sine-in-out' },
++        { id: 'w', type: 'pose', target: { elementId: 'actor' }, pose: 'wave', startFrame: 5, durationFrames: 20, easing: 'quad-in-out' },
++        { id: 'e', type: 'expression', target: { elementId: 'actor' }, expression: 'scared', startFrame: 20 },
++      ],
++    }, colored);
++    const frames = [0, 7, 20, 33, 59];
++    const single = new Map<number, Buffer>();
++    for (const frame of frames) {
++      await mount(page, spec);
++      await show(page, frame);
++      single.set(frame, await screenshot(page));
++    }
++    await mount(page, spec);
++    for (const frame of [...frames, ...[...frames].reverse(), 33, 0, 59, 7, 20]) {
++      await show(page, frame);
++      expect((await screenshot(page)).equals(single.get(frame)!), `frame ${frame}`).toBe(true);
++    }
++    expect(single.get(0)!.equals(single.get(33)!)).toBe(false);
++  });
++});
++
++describe('isolation and safety', () => {
++  const gradient = (color: string) => svg(100, 100,
++    `<defs><linearGradient id="g"><stop stop-color="${color}"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/>`);
++
++  it('keeps internal SVG ids apart between files and repeated mounts (V2)', async () => {
++    await mount(page, files({ planes: [plane('p', [
++      { id: 'a', type: 'image', assetId: 'torso-base', x: 50, y: 100, width: 50, height: 50 },
++      { id: 'b', type: 'image', assetId: 'head-base', x: 150, y: 100, width: 50, height: 50 },
++      { id: 'c', type: 'image', assetId: 'torso-base', x: 100, y: 300, width: 50, height: 50 },
++    ])] }, (d) => {
++      d.media['characters/test-mannequin/parts/torso-base.svg'] = gradient('#ff0000');
++      d.media['characters/test-mannequin/parts/head-base.svg'] = gradient('#00ff00');
++    }));
++    const [a, b, c] = await pixels(page, [[50, 100], [150, 100], [100, 300]]);
++    near(a!, RED); near(b!, GREEN); near(c!, RED);
++  });
++
++  it('does not run script in package SVG or put SVG markup in the page', async () => {
++    await mount(page, character({}, (d) => {
++      d.media['characters/test-mannequin/parts/torso-base.svg'] = svg(100, 100,
++        '<script>window.top.pwned = 1</script><rect width="100" height="100" fill="#ff0000" onload="window.top.pwned = 1"/>');
++    }));
++    expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
++    expect(await page.locator('svg').count()).toBe(0);
++  });
++
++  it('ignores page styles', async () => {
++    await mount(page, character());
++    const before = await screenshot(page);
++    const style = await page.addStyleTag({ content: 'div{filter:invert(1);padding:9px;mix-blend-mode:difference}img{max-width:1px;opacity:.1;border:3px solid red}' });
++    // Only the host is left to the page; the stage itself must not change.
++    await page.addStyleTag({ content: '#host{filter:none!important;padding:0!important;mix-blend-mode:normal!important}' });
++    expect((await screenshot(page)).equals(before)).toBe(true);
++    await style.evaluate((n) => (n as Element).remove());
++  });
++
++  it('rejects foreign states and use after destroy, and removes its DOM', async () => {
++    await mount(page, character());
++    const result = await page.evaluate(() => {
++      const w = window as any;
++      const code = (fn: () => void) => { try { fn(); return 'none'; } catch (e) { return (e as any).code; } };
++      const foreign = code(() => w.renderer.render(w.cas.evaluate(w.pkg.scene('scene-002'), w.pkg.characters, 0)));
++      const state = w.cas.evaluate(w.pkg.scene('scene-001'), w.pkg.characters, 0);
++      w.renderer.destroy();
++      w.renderer.destroy();
++      return [foreign, code(() => w.renderer.render(state)), document.getElementById('host')!.childElementCount];
++    });
++    expect(result).toEqual(['STATE_MISMATCH', 'RENDERER_DESTROYED', 0]);
++  });
++
++  it.each<[string, string]>([
++    ['not XML', '<svg'],
++    ['no size', '<svg xmlns="http://www.w3.org/2000/svg"/>'],
++    ['different variant size', rect(30, 30, '#000000')],
++  ])('fails to mount on unusable SVG: %s', async (_name, content) => {
++    const spec = character({}, (d) => { d.media['characters/test-mannequin/parts/hand-fist.svg'] = content; });
++    await expect(mount(page, spec)).rejects.toThrow(/viewBox|well-formed/);
++    expect(await page.locator('#host > *').count()).toBe(0);
++  });
++});
+diff --git a/packages/scene-runtime/tests/transforms.test.ts b/packages/scene-runtime/tests/transforms.test.ts
+new file mode 100644
+index 0000000..1af5857
+--- /dev/null
++++ b/packages/scene-runtime/tests/transforms.test.ts
+@@ -0,0 +1,83 @@
++import { describe, expect, it } from 'vitest';
++import { apply, cameraMatrix, evaluate, loadPackage, partTransforms, type ElementState } from '../src/index.js';
++import { cssPaint } from '../src/renderer/paint.js';
++import { makeFiles, type Documents } from './fixture.js';
++
++/** Element A at (300,1500) and B at (800,1500), mirrored (TEST_PLAN character fixture). */
++const twoActors = (d: Documents) => {
++  const scene = d.scenes[0];
++  const a = scene.planes[0].elements[0];
++  scene.planes[0].elements.push({ ...a, id: 'actor-b', x: 800, scaleX: -1 });
++};
++
++async function actors(edit?: (d: Documents) => void) {
++  const pkg = await loadPackage(makeFiles((d) => { twoActors(d); edit?.(d); }));
++  return (frame: number, id = 'actor-scene-001') => {
++    const state = evaluate(pkg.scene('scene-001'), pkg.characters, frame);
++    return state.planes[0]!.elements.find((e) => e.id === id) as Extract<ElementState, { type: 'character' }>;
++  };
++}
++
++function pivot(element: Extract<ElementState, { type: 'character' }>, partId: string) {
++  const part = element.parts.find((p) => p.id === partId)!;
++  const p = apply(partTransforms(element).get(partId)!.matrix, part.pivot);
++  return [Number(p.x.toFixed(3)), Number(p.y.toFixed(3))];
++}
++
++describe('character transforms', () => {
++  it('places pivots at rest (C1) and mirrors around the anchor (C3)', async () => {
++    const at = await actors((d) => { d.scenes[0].cues = []; });
++    expect(['torso', 'head', 'arm', 'hand'].map((p) => pivot(at(0), p))).toEqual([[300, 1350], [300, 1250], [340, 1270], [340, 1360]]);
++    expect(pivot(at(0, 'actor-b'), 'hand')).toEqual([760, 1360]);
++  });
++
++  it('carries the hand with the arm (C2)', async () => {
++    const at = await actors();
++    expect(at(5).parts.find((p) => p.id === 'arm')!.rotation).toBe(-60);
++    expect(pivot(at(10), 'hand')).toEqual([417.942, 1225]);
++  });
++
++  it('multiplies opacity down the hierarchy only', async () => {
++    const at = await actors((d) => {
++      d.scenes[0].cues = [['torso', 0.5], ['arm', 0.5], ['hand', 0.8]].map(([partId, to], i) => (
++        { id: `o${i}`, type: 'set', target: { elementId: 'actor-scene-001', partId }, property: 'opacity', startFrame: 0, to }));
++    });
++    const transforms = partTransforms(at(0));
++    expect(['torso', 'head', 'arm', 'hand'].map((p) => transforms.get(p)!.opacity)).toEqual([0.5, 0.5, 0.25, 0.2]);
++  });
++});
++
++describe('camera and parallax (spec section 8)', () => {
++  const stage = { width: 1080, height: 1920 };
++  it('is the identity for a neutral camera at any parallax', () => {
++    for (const p of [0, 0.5, 1, 2]) expect(cameraMatrix({ x: 540, y: 960, zoom: 1 }, p, stage)).toEqual([1, 0, 0, 1, 0, 0]);
++  });
++
++  it.each([
++    [0, { x: 540, y: 960 }],
++    [0.5, { x: 340, y: 960 }],
++    [1, { x: -260, y: 960 }],
++    [2, { x: -5860, y: 960 }],
++  ])('parallax %s with a panned, zoomed camera', (p, expected) => {
++    // screen = C + zoom^p * (point - C - p * (camera - C))
++    const got = apply(cameraMatrix({ x: 740, y: 960, zoom: 4 }, p, stage), { x: 540, y: 960 });
++    expect(got.x).toBeCloseTo(expected.x, 9);
++    expect(got.y).toBeCloseTo(expected.y, 9);
++  });
++});
++
++describe('fill paint', () => {
++  const stops = [{ offset: 0, color: '#FF0000' }, { offset: 1, color: '#0000FF00' }];
++
++  it('puts linear stops on the CSS gradient line', () => {
++    expect(cssPaint({ type: 'linear', from: { x: 0, y: 0 }, to: { x: 1, y: 0 }, stops }, 200, 100).image)
++      .toBe('linear-gradient(90deg, #FF0000 0px, #0000FF00 200px)');
++    expect(cssPaint({ type: 'linear', from: { x: 0, y: 0.25 }, to: { x: 0, y: 0.75 }, stops }, 200, 100).image)
++      .toBe('linear-gradient(180deg, #FF0000 25px, #0000FF00 75px)');
++  });
++
++  it('sizes radial gradients in box pixels', () => {
++    expect(cssPaint({ type: 'radial', center: { x: 0.5, y: 0.5 }, radiusX: 0.5, radiusY: 0.25, stops }, 200, 100).image)
++      .toBe('radial-gradient(ellipse 100px 25px at 100px 50px, #FF0000 0%, #0000FF00 100%)');
++  });
++});
+diff --git a/packages/scene-runtime/vitest.browser.config.ts b/packages/scene-runtime/vitest.browser.config.ts
+new file mode 100644
+index 0000000..a6afa4f
+--- /dev/null
++++ b/packages/scene-runtime/vitest.browser.config.ts
+@@ -0,0 +1,3 @@
++import { defineConfig } from 'vitest/config';
++
++export default defineConfig({ test: { include: ['tests/browser/**/*.test.ts'], testTimeout: 30_000, hookTimeout: 60_000 } });
+diff --git a/packages/scene-runtime/vitest.config.ts b/packages/scene-runtime/vitest.config.ts
+new file mode 100644
+index 0000000..8592176
+--- /dev/null
++++ b/packages/scene-runtime/vitest.config.ts
+@@ -0,0 +1,4 @@
++import { configDefaults, defineConfig } from 'vitest/config';
++
++// Browser tests need Chromium; they run with `pnpm test:browser`.
++export default defineConfig({ test: { exclude: [...configDefaults.exclude, 'tests/browser/**'] } });
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 9b632a7..d5a6b51 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -35,6 +35,12 @@ importers:
+       '@types/node':
+         specifier: 22.20.8
+         version: 22.20.8
++      esbuild:
++        specifier: 0.25.12
++        version: 0.25.12
++      playwright:
++        specifier: 1.63.0
++        version: 1.63.0
+       typescript:
+         specifier: 5.9.3
+         version: 5.9.3
+@@ -675,6 +681,16 @@ packages:
+     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
+     engines: {node: '>=12'}
+ 
++  playwright-core@1.63.0:
++    resolution: {integrity: sha512-rYCsBF/M5HjUch52bbtVONEFjv6Xu8sm8h72dNlR5bzIE1fvC/bxgspzkjSfU+MweEMmPM8KJebG6nnyxo5mCg==}
++    engines: {node: '>=20'}
++    hasBin: true
++
++  playwright@1.63.0:
++    resolution: {integrity: sha512-+7ziBLidS4NaNCdt57SUDT+wYmmd5fmiQejUic/kb+YsYSCPyOOE9sebzMjNmQrsnNpDJqd4WHvV/8lfKfUDUg==}
++    engines: {node: '>=20'}
++    hasBin: true
++
+   postcss@8.5.35:
+     resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==}
+     engines: {node: ^10 || ^12 || >=14}
+@@ -1276,6 +1292,12 @@ snapshots:
+ 
+   picomatch@4.0.7: {}
+ 
++  playwright-core@1.63.0: {}
++
++  playwright@1.63.0:
++    dependencies:
++      playwright-core: 1.63.0
++
+   postcss@8.5.35:
+     dependencies:
+       nanoid: 3.3.20

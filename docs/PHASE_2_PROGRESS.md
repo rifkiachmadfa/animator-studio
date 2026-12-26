@@ -1,7 +1,8 @@
 # Phase 2 Progress
 
-- Last completed subphase: **2B — Animation Evaluator**
-- Next subphase: **2C — Scene Renderer** (not started). It needs the sample package first.
+- Last completed subphase: **2C — Scene Renderer**
+- Next subphase: **2D** (not started): playback controller and global-frame mapping.
+- The sample package is still missing, so nothing has been verified against it. 2C is verified with the unit fixture only.
 
 ## Phase 1 status (incomplete)
 At the start of 2A (commit `dfc9e27`) the repository had the specification only. 2A added the part of Phase 1 it depends on.
@@ -26,8 +27,16 @@ At the start of 2A (commit `dfc9e27`) the repository had the specification only.
 - `RenderState` includes visible captions and the scene's fade alpha.
 - TEST_PLAN cases covered: C2 (rotation values), C4-C14. Pivot positions (C1, C2, C3) need transforms.
 
+## 2C delivered
+- `mountScene(host, pkg, sceneId, { scale? })`: stage, planes, image, fill and character elements, part hierarchy, variants, element, part and plane opacity, camera and parallax, blur, blend modes, fade transitions.
+- Pure transform functions (`elementMatrix`, `cameraMatrix`, `partTransforms`) and fill paint as CSS gradients.
+- Package SVG is drawn through `<img>` object URLs and never inlined.
+- New error codes: `ASSET_INVALID`, `STATE_MISMATCH`, `RENDERER_DESTROYED`.
+- Browser tests (`pnpm test:browser`, Playwright 1.63.0, bundled Chromium, `--disable-gpu`, sRGB).
+- TEST_PLAN cases covered: C1-C3, V2-V5, V7-V11. V3, V4, V5, V7 use point samples against the formulas, not golden images.
+
 ## Not yet built
-Transforms and inherited opacity, renderer, playback, global-frame mapping, Studio UI.
+Captions, playback, global-frame mapping, Studio UI and browser preview.
 
 ## Schema choices to approve
 `PACKAGE_SPEC.md` leaves these open. The schemas chose:
@@ -39,13 +48,21 @@ Transforms and inherited opacity, renderer, playback, global-frame mapping, Stud
 6. `position`, `pivot` and anchor coordinates use the x/y range of section 2.
 
 ## Known limits
-- Trusted packages only until ZIP, SVG and media checks exist. The renderer must not inline package SVG before then.
+- Trusted packages only until ZIP, SVG and media checks exist. The renderer does not inline package SVG.
 - Audio rules that need the source length (trim, loop, polyphony) are not checked.
 - Schema error messages for cues are generic.
+
+## Renderer limits
+- Captions are not drawn. A missing glyph must be a render error (spec section 12), which needs font parsing; `unsupported` reports `captions`.
+- V1 (SVG `clipPath`/`mask` golden image) and V6 (fonts) are not covered.
+- Tested in headless Chromium only.
+- A host page rule with `!important` can override the renderer's inline styles.
 
 ## Verify
 ```bash
 corepack enable
 pnpm install --frozen-lockfile
 pnpm check
+pnpm --filter @cas/scene-runtime exec playwright install chromium
+pnpm --filter @cas/scene-runtime test:browser
 ```

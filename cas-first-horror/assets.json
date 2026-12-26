@@ -1,0 +1,293 @@
+{
+  "schemaVersion": "1.0.0",
+  "assets": [
+    {
+      "id": "sari-torso",
+      "type": "svg",
+      "path": "characters/sari/parts/torso.svg",
+      "sha256": "3379521277ccb22827586373a775d54b9263c10f2f3c84225faca413652a2fee",
+      "bytes": 766,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-head",
+      "type": "svg",
+      "path": "characters/sari/parts/head.svg",
+      "sha256": "cacdaa3af060e6b75e0676d4416cb10b966e04d5f4a34fbc11748d7f599be0f3",
+      "bytes": 502,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-hair_back",
+      "type": "svg",
+      "path": "characters/sari/parts/hair_back.svg",
+      "sha256": "80f8e3263a0dad9c23cddcd2117815cdb10ffb2c6d994310fcc9713061dc2077",
+      "bytes": 228,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-hair_front",
+      "type": "svg",
+      "path": "characters/sari/parts/hair_front.svg",
+      "sha256": "ea0806715020bb0d2aa79d8093f8e887970c26c0a162a06a8a0a67336fec52eb",
+      "bytes": 305,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-eye_open",
+      "type": "svg",
+      "path": "characters/sari/parts/eye_open.svg",
+      "sha256": "517c4e1d57fcab1e2cb5111af94c02c72b95c54eca1e756c76eea8c6b645e99b",
+      "bytes": 361,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-eye_wide",
+      "type": "svg",
+      "path": "characters/sari/parts/eye_wide.svg",
+      "sha256": "011971ce4bdfe739629946b2d9ccd76e7f156c6398989519b5bfa1f2e2521653",
+      "bytes": 363,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-eye_look",
+      "type": "svg",
+      "path": "characters/sari/parts/eye_look.svg",
+      "sha256": "6e7c0bdc984eb369e37594e92cf4273a02f2c26b851c8847a77d9319d2900bb2",
+      "bytes": 361,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-eye_closed",
+      "type": "svg",
+      "path": "characters/sari/parts/eye_closed.svg",
+      "sha256": "6092d7fd379db64b877716e7746f1923631f264045c3f060399e9eef2370e35f",
+      "bytes": 189,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-brow_left_neutral",
+      "type": "svg",
+      "path": "characters/sari/parts/brow_left_neutral.svg",
+      "sha256": "ce3ebae068e78a9fd6f2ad12884e2f39a37e67c864eaac6e2fcb0b50d4ff9eb5",
+      "bytes": 189,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-brow_right_neutral",
+      "type": "svg",
+      "path": "characters/sari/parts/brow_right_neutral.svg",
+      "sha256": "f170dcd43a5d83e5b5f61a50bbeacf8abcc626799c580d0e88909cdc6d120f86",
+      "bytes": 189,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-brow_left_worried",
+      "type": "svg",
+      "path": "characters/sari/parts/brow_left_worried.svg",
+      "sha256": "d87aea3e396a149930dd1cab9880686c2340854ec98759c36a3665e5cf0128cd",
+      "bytes": 189,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-brow_right_worried",
+      "type": "svg",
+      "path": "characters/sari/parts/brow_right_worried.svg",
+      "sha256": "d55dfc95be31b4c014c29f98a13be80af7db38341366be31a07ed1c338495910",
+      "bytes": 189,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-mouth_closed",
+      "type": "svg",
+      "path": "characters/sari/parts/mouth_closed.svg",
+      "sha256": "960d42b00cd4f65c22323f2774f2917d85b6a33e83fef0a3f2ed90d306f3967b",
+      "bytes": 190,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-mouth_open",
+      "type": "svg",
+      "path": "characters/sari/parts/mouth_open.svg",
+      "sha256": "714b1a44757a6196984f58160c03089b5cc4707966921b88283dc057472b520f",
+      "bytes": 204,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-mouth_gasp",
+      "type": "svg",
+      "path": "characters/sari/parts/mouth_gasp.svg",
+      "sha256": "8a167ee82f333bbbfe8c5d0753ddda15f8fb9947c3da21b8c8144dea7e8f6981",
+      "bytes": 202,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-arm_left",
+      "type": "svg",
+      "path": "characters/sari/parts/arm_left.svg",
+      "sha256": "47bf24e9c1ee4da65c770a940e088b2d24d095b0f1d076c823f72ca1f5c69702",
+      "bytes": 220,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-arm_right",
+      "type": "svg",
+      "path": "characters/sari/parts/arm_right.svg",
+      "sha256": "47bf24e9c1ee4da65c770a940e088b2d24d095b0f1d076c823f72ca1f5c69702",
+      "bytes": 220,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-forearm_left",
+      "type": "svg",
+      "path": "characters/sari/parts/forearm_left.svg",
+      "sha256": "be7249f9c39d14ec8cc298ac6f3364c8e808760777b8b5ae9eb7eeba6d8e290e",
+      "bytes": 414,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-forearm_right",
+      "type": "svg",
+      "path": "characters/sari/parts/forearm_right.svg",
+      "sha256": "be7249f9c39d14ec8cc298ac6f3364c8e808760777b8b5ae9eb7eeba6d8e290e",
+      "bytes": 414,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-leg_left",
+      "type": "svg",
+      "path": "characters/sari/parts/leg_left.svg",
+      "sha256": "be2552c71085af74c1a82867854bef20dc011bd712275d2d03b3b22b860997d4",
+      "bytes": 295,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sari-leg_right",
+      "type": "svg",
+      "path": "characters/sari/parts/leg_right.svg",
+      "sha256": "be2552c71085af74c1a82867854bef20dc011bd712275d2d03b3b22b860997d4",
+      "bytes": 295,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "ghost",
+      "type": "svg",
+      "path": "props/ghost.svg",
+      "sha256": "593695100aa1dbb2410687df143b32c36bac7f74db42401fa3a91f0343cdeae1",
+      "bytes": 1052,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "door-307",
+      "type": "svg",
+      "path": "props/door-307.svg",
+      "sha256": "0b083186ab2a89fe4eff133f1cc6372e2fc63eaf5de1f0c2cafe705cfc1a1c7a",
+      "bytes": 516,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "trolley",
+      "type": "svg",
+      "path": "props/trolley.svg",
+      "sha256": "46ff0a3e8e0b8a19a331142573344de7a311adc8321356ed5b36b25319662551",
+      "bytes": 790,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "plant",
+      "type": "svg",
+      "path": "props/plant.svg",
+      "sha256": "af7501928aa5893edc3fdf37d76f79e972455732aad58565c7dfd63c61ba269a",
+      "bytes": 438,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sconce",
+      "type": "svg",
+      "path": "props/sconce.svg",
+      "sha256": "78b8483594d0e8b7222b9d230a09e1c64056fdafa4bfdeb303e6ac913a33490c",
+      "bytes": 324,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "hall-end",
+      "type": "image",
+      "path": "backgrounds/hall-end.png",
+      "sha256": "6a2adc055c3ae53ee9103dcc476df44f39fa2b30e735b4cfac80a788d904c60e",
+      "bytes": 40769,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "corridor-shell",
+      "type": "image",
+      "path": "backgrounds/corridor-shell.png",
+      "sha256": "2341eff7a10a53cd5535aa2c7082c670b4b43f9bb9abc81ee48dcc1ad2d3bbdf",
+      "bytes": 177692,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "drone-loop",
+      "type": "audio",
+      "path": "audio/drone-loop.wav",
+      "sha256": "4f9503fefbe6e898ef8f2d0a8186880c6c12fd7c424b90e57b537ab12959dfd3",
+      "bytes": 480044,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "lamp-buzz",
+      "type": "audio",
+      "path": "audio/lamp-buzz.wav",
+      "sha256": "f28c77f306dfcd553ab6192790bbf807ef67886bbcb60ede9526a3b0067d2a3c",
+      "bytes": 96044,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "footsteps",
+      "type": "audio",
+      "path": "audio/footsteps.wav",
+      "sha256": "d89b2fb72df467de1426f6058030aea486772b81a196aaaa7983f5eef786480f",
+      "bytes": 384044,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "door-creak",
+      "type": "audio",
+      "path": "audio/door-creak.wav",
+      "sha256": "a52a29fdc5a8c0381f281be5f067e17748c9b7f75f330c31a3eb39e069b6ea6d",
+      "bytes": 192044,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "heartbeat-loop",
+      "type": "audio",
+      "path": "audio/heartbeat-loop.wav",
+      "sha256": "344813868962350ac27677f481728f0027b70126015c6ac9c8787d0ca14e18fd",
+      "bytes": 96044,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "whisper",
+      "type": "audio",
+      "path": "audio/whisper.wav",
+      "sha256": "7d25ff575944229be270250b2a6a48f95773b06d27008e28ed7a1c871f682b0d",
+      "bytes": 144044,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "sting",
+      "type": "audio",
+      "path": "audio/sting.wav",
+      "sha256": "f4f9d459106e2f1b7a5d6b8adcb0a9cf084c6b9b12e14d5eab3e6144b05ba3e2",
+      "bytes": 144044,
+      "license": "Original work created for CAS Studio"
+    },
+    {
+      "id": "oswald-600",
+      "type": "font",
+      "path": "fonts/oswald-latin-600-normal.woff2",
+      "sha256": "f088cbda20c59ab66c46ed62b4d3ddab479c223e01cfc3d5ae7e2c74b68a4f47",
+      "bytes": 12212,
+      "license": "SIL OFL 1.1, see reports/font-license-oswald.md"
+    }
+  ]
+}

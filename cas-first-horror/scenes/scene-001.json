@@ -1,0 +1,836 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "scene-001",
+  "durationFrames": 150,
+  "backgroundColor": "#0d0a12",
+  "camera": {
+    "x": 540,
+    "y": 960,
+    "zoom": 1
+  },
+  "planes": [
+    {
+      "id": "pl-end",
+      "role": "background",
+      "parallax": 0.25,
+      "elements": [
+        {
+          "id": "hall-end",
+          "type": "image",
+          "assetId": "hall-end",
+          "x": 540,
+          "y": 960,
+          "width": 1440,
+          "height": 2560
+        }
+      ]
+    },
+    {
+      "id": "pl-doorway",
+      "role": "far",
+      "parallax": 0.25,
+      "elements": [
+        {
+          "id": "ghost-far",
+          "type": "image",
+          "assetId": "ghost",
+          "x": 560,
+          "y": 1255,
+          "width": 168,
+          "height": 420,
+          "anchorY": 1,
+          "opacity": 0
+        },
+        {
+          "id": "door",
+          "type": "image",
+          "assetId": "door-307",
+          "x": 455,
+          "y": 800,
+          "width": 170,
+          "height": 460,
+          "anchorX": 0,
+          "anchorY": 0
+        }
+      ]
+    },
+    {
+      "id": "pl-corridor",
+      "role": "mid",
+      "parallax": 0.6,
+      "elements": [
+        {
+          "id": "corridor",
+          "type": "image",
+          "assetId": "corridor-shell",
+          "x": 540,
+          "y": 960,
+          "width": 1440,
+          "height": 2560
+        },
+        {
+          "id": "lamp-left",
+          "type": "image",
+          "assetId": "sconce",
+          "x": 205,
+          "y": 640,
+          "width": 103.49999999999999,
+          "height": 172.5
+        },
+        {
+          "id": "lamp-right",
+          "type": "image",
+          "assetId": "sconce",
+          "x": 875,
+          "y": 640,
+          "width": 103.49999999999999,
+          "height": 172.5
+        },
+        {
+          "id": "lamp-far-left",
+          "type": "image",
+          "assetId": "sconce",
+          "x": 318,
+          "y": 735,
+          "width": 49.50000000000001,
+          "height": 82.5
+        },
+        {
+          "id": "lamp-far-right",
+          "type": "image",
+          "assetId": "sconce",
+          "x": 762,
+          "y": 735,
+          "width": 49.50000000000001,
+          "height": 82.5
+        }
+      ]
+    },
+    {
+      "id": "pl-light",
+      "role": "mid",
+      "parallax": 0.6,
+      "blendMode": "screen",
+      "elements": [
+        {
+          "id": "glow-left",
+          "type": "fill",
+          "x": 205,
+          "y": 625,
+          "width": 600,
+          "height": 720,
+          "paint": {
+            "type": "radial",
+            "center": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "radiusX": 0.5,
+            "radiusY": 0.5,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#ffcf8a80"
+              },
+              {
+                "offset": 0.45,
+                "color": "#d9904a30"
+              },
+              {
+                "offset": 1,
+                "color": "#d9904a00"
+              }
+            ]
+          }
+        },
+        {
+          "id": "glow-right",
+          "type": "fill",
+          "x": 875,
+          "y": 625,
+          "width": 600,
+          "height": 720,
+          "paint": {
+            "type": "radial",
+            "center": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "radiusX": 0.5,
+            "radiusY": 0.5,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#ffcf8a80"
+              },
+              {
+                "offset": 0.45,
+                "color": "#d9904a30"
+              },
+              {
+                "offset": 1,
+                "color": "#d9904a00"
+              }
+            ]
+          }
+        },
+        {
+          "id": "glow-far-left",
+          "type": "fill",
+          "x": 318,
+          "y": 730,
+          "width": 260,
+          "height": 312,
+          "paint": {
+            "type": "radial",
+            "center": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "radiusX": 0.5,
+            "radiusY": 0.5,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#ffcf8a80"
+              },
+              {
+                "offset": 0.45,
+                "color": "#d9904a30"
+              },
+              {
+                "offset": 1,
+                "color": "#d9904a00"
+              }
+            ]
+          }
+        },
+        {
+          "id": "glow-far-right",
+          "type": "fill",
+          "x": 762,
+          "y": 730,
+          "width": 260,
+          "height": 312,
+          "paint": {
+            "type": "radial",
+            "center": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "radiusX": 0.5,
+            "radiusY": 0.5,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#ffcf8a80"
+              },
+              {
+                "offset": 0.45,
+                "color": "#d9904a30"
+              },
+              {
+                "offset": 1,
+                "color": "#d9904a00"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pl-apparition",
+      "role": "mid",
+      "parallax": 0.8,
+      "elements": [
+        {
+          "id": "ghost-near",
+          "type": "image",
+          "assetId": "ghost",
+          "x": 665,
+          "y": 1500,
+          "width": 300,
+          "height": 750,
+          "anchorY": 1,
+          "visible": false
+        }
+      ]
+    },
+    {
+      "id": "pl-character",
+      "role": "character",
+      "parallax": 1,
+      "elements": [
+        {
+          "id": "sari-shadow",
+          "type": "fill",
+          "x": 330,
+          "y": 1652,
+          "width": 360,
+          "height": 90,
+          "paint": {
+            "type": "radial",
+            "center": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "radiusX": 0.5,
+            "radiusY": 0.5,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#000000b0"
+              },
+              {
+                "offset": 1,
+                "color": "#00000000"
+              }
+            ]
+          }
+        },
+        {
+          "id": "sari",
+          "type": "character",
+          "characterId": "sari",
+          "x": 130,
+          "y": 1650,
+          "scaleX": 0.78,
+          "scaleY": 0.78,
+          "expression": "calm"
+        }
+      ]
+    },
+    {
+      "id": "pl-foreground",
+      "role": "foreground",
+      "parallax": 1.5,
+      "blur": 4,
+      "elements": [
+        {
+          "id": "plant",
+          "type": "image",
+          "assetId": "plant",
+          "x": 40,
+          "y": 1960,
+          "width": 360,
+          "height": 620,
+          "anchorY": 1
+        },
+        {
+          "id": "trolley",
+          "type": "image",
+          "assetId": "trolley",
+          "x": 1010,
+          "y": 1990,
+          "width": 420,
+          "height": 640,
+          "anchorY": 1
+        }
+      ]
+    },
+    {
+      "id": "pl-vignette",
+      "role": "overlay",
+      "parallax": 0,
+      "blendMode": "multiply",
+      "elements": [
+        {
+          "id": "vignette",
+          "type": "fill",
+          "x": 540,
+          "y": 960,
+          "width": 1500,
+          "height": 2500,
+          "paint": {
+            "type": "radial",
+            "center": {
+              "x": 0.5,
+              "y": 0.5
+            },
+            "radiusX": 0.5,
+            "radiusY": 0.5,
+            "stops": [
+              {
+                "offset": 0,
+                "color": "#ffffff"
+              },
+              {
+                "offset": 0.45,
+                "color": "#d8d0e0"
+              },
+              {
+                "offset": 1,
+                "color": "#181022"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "pl-blackout",
+      "role": "overlay",
+      "parallax": 0,
+      "opacity": 0,
+      "elements": [
+        {
+          "id": "blackout",
+          "type": "fill",
+          "x": 540,
+          "y": 960,
+          "width": 1200,
+          "height": 2040,
+          "paint": {
+            "type": "solid",
+            "color": "#000000"
+          }
+        }
+      ]
+    }
+  ],
+  "cues": [
+    {
+      "id": "push",
+      "type": "tween",
+      "target": {
+        "camera": true
+      },
+      "property": "zoom",
+      "startFrame": 0,
+      "durationFrames": 149,
+      "to": 1.08,
+      "easing": "sine-in-out"
+    },
+    {
+      "id": "walk-x",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "x",
+      "startFrame": 0,
+      "durationFrames": 120,
+      "to": 330,
+      "easing": "linear"
+    },
+    {
+      "id": "shadow-x-start",
+      "type": "tween",
+      "target": {
+        "elementId": "sari-shadow"
+      },
+      "property": "x",
+      "startFrame": 0,
+      "durationFrames": 120,
+      "to": 330,
+      "easing": "linear"
+    },
+    {
+      "id": "step-0",
+      "type": "pose",
+      "target": {
+        "elementId": "sari"
+      },
+      "pose": "step_left",
+      "startFrame": 0,
+      "durationFrames": 15,
+      "easing": "sine-in-out"
+    },
+    {
+      "id": "bob-up-0",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 0,
+      "durationFrames": 7,
+      "to": 1636,
+      "easing": "quad-out"
+    },
+    {
+      "id": "bob-down-0",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 7,
+      "durationFrames": 8,
+      "to": 1650,
+      "easing": "quad-in"
+    },
+    {
+      "id": "step-1",
+      "type": "pose",
+      "target": {
+        "elementId": "sari"
+      },
+      "pose": "step_right",
+      "startFrame": 15,
+      "durationFrames": 15,
+      "easing": "sine-in-out"
+    },
+    {
+      "id": "bob-up-1",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 15,
+      "durationFrames": 7,
+      "to": 1636,
+      "easing": "quad-out"
+    },
+    {
+      "id": "bob-down-1",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 22,
+      "durationFrames": 8,
+      "to": 1650,
+      "easing": "quad-in"
+    },
+    {
+      "id": "step-2",
+      "type": "pose",
+      "target": {
+        "elementId": "sari"
+      },
+      "pose": "step_left",
+      "startFrame": 30,
+      "durationFrames": 15,
+      "easing": "sine-in-out"
+    },
+    {
+      "id": "bob-up-2",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 30,
+      "durationFrames": 7,
+      "to": 1636,
+      "easing": "quad-out"
+    },
+    {
+      "id": "bob-down-2",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 37,
+      "durationFrames": 8,
+      "to": 1650,
+      "easing": "quad-in"
+    },
+    {
+      "id": "step-3",
+      "type": "pose",
+      "target": {
+        "elementId": "sari"
+      },
+      "pose": "step_right",
+      "startFrame": 45,
+      "durationFrames": 15,
+      "easing": "sine-in-out"
+    },
+    {
+      "id": "bob-up-3",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 45,
+      "durationFrames": 7,
+      "to": 1636,
+      "easing": "quad-out"
+    },
+    {
+      "id": "bob-down-3",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 52,
+      "durationFrames": 8,
+      "to": 1650,
+      "easing": "quad-in"
+    },
+    {
+      "id": "step-4",
+      "type": "pose",
+      "target": {
+        "elementId": "sari"
+      },
+      "pose": "step_left",
+      "startFrame": 60,
+      "durationFrames": 15,
+      "easing": "sine-in-out"
+    },
+    {
+      "id": "bob-up-4",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 60,
+      "durationFrames": 7,
+      "to": 1636,
+      "easing": "quad-out"
+    },
+    {
+      "id": "bob-down-4",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 67,
+      "durationFrames": 8,
+      "to": 1650,
+      "easing": "quad-in"
+    },
+    {
+      "id": "step-5",
+      "type": "pose",
+      "target": {
+        "elementId": "sari"
+      },
+      "pose": "step_right",
+      "startFrame": 75,
+      "durationFrames": 15,
+      "easing": "sine-in-out"
+    },
+    {
+      "id": "bob-up-5",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 75,
+      "durationFrames": 7,
+      "to": 1636,
+      "easing": "quad-out"
+    },
+    {
+      "id": "bob-down-5",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 82,
+      "durationFrames": 8,
+      "to": 1650,
+      "easing": "quad-in"
+    },
+    {
+      "id": "step-6",
+      "type": "pose",
+      "target": {
+        "elementId": "sari"
+      },
+      "pose": "step_left",
+      "startFrame": 90,
+      "durationFrames": 15,
+      "easing": "sine-in-out"
+    },
+    {
+      "id": "bob-up-6",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 90,
+      "durationFrames": 7,
+      "to": 1636,
+      "easing": "quad-out"
+    },
+    {
+      "id": "bob-down-6",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 97,
+      "durationFrames": 8,
+      "to": 1650,
+      "easing": "quad-in"
+    },
+    {
+      "id": "step-7",
+      "type": "pose",
+      "target": {
+        "elementId": "sari"
+      },
+      "pose": "step_right",
+      "startFrame": 105,
+      "durationFrames": 15,
+      "easing": "sine-in-out"
+    },
+    {
+      "id": "bob-up-7",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 105,
+      "durationFrames": 7,
+      "to": 1636,
+      "easing": "quad-out"
+    },
+    {
+      "id": "bob-down-7",
+      "type": "tween",
+      "target": {
+        "elementId": "sari"
+      },
+      "property": "y",
+      "startFrame": 112,
+      "durationFrames": 8,
+      "to": 1650,
+      "easing": "quad-in"
+    },
+    {
+      "id": "stop",
+      "type": "pose",
+      "target": {
+        "elementId": "sari"
+      },
+      "pose": "neutral",
+      "startFrame": 120,
+      "durationFrames": 15,
+      "easing": "quad-out"
+    },
+    {
+      "id": "blink-l",
+      "type": "set",
+      "target": {
+        "elementId": "sari",
+        "partId": "eye_left"
+      },
+      "property": "variant",
+      "startFrame": 132,
+      "to": "closed"
+    },
+    {
+      "id": "blink-r",
+      "type": "set",
+      "target": {
+        "elementId": "sari",
+        "partId": "eye_right"
+      },
+      "property": "variant",
+      "startFrame": 132,
+      "to": "closed"
+    },
+    {
+      "id": "unblink-l",
+      "type": "set",
+      "target": {
+        "elementId": "sari",
+        "partId": "eye_left"
+      },
+      "property": "variant",
+      "startFrame": 136,
+      "to": "open"
+    },
+    {
+      "id": "unblink-r",
+      "type": "set",
+      "target": {
+        "elementId": "sari",
+        "partId": "eye_right"
+      },
+      "property": "variant",
+      "startFrame": 136,
+      "to": "open"
+    },
+    {
+      "id": "flicker-0",
+      "type": "set",
+      "target": {
+        "planeId": "pl-light"
+      },
+      "property": "opacity",
+      "startFrame": 70,
+      "to": 0.25
+    },
+    {
+      "id": "flicker-1",
+      "type": "set",
+      "target": {
+        "planeId": "pl-light"
+      },
+      "property": "opacity",
+      "startFrame": 73,
+      "to": 1
+    },
+    {
+      "id": "flicker-2",
+      "type": "set",
+      "target": {
+        "planeId": "pl-light"
+      },
+      "property": "opacity",
+      "startFrame": 78,
+      "to": 0.4
+    },
+    {
+      "id": "flicker-3",
+      "type": "set",
+      "target": {
+        "planeId": "pl-light"
+      },
+      "property": "opacity",
+      "startFrame": 81,
+      "to": 1
+    }
+  ],
+  "captions": [
+    {
+      "id": "cap-1",
+      "startFrame": 20,
+      "durationFrames": 125,
+      "text": "Pukul 02.13.\nLantai tiga seharusnya kosong.",
+      "fontAssetId": "oswald-600",
+      "fontSize": 58,
+      "color": "#f4efe6",
+      "outlineColor": "#0b0810",
+      "y": 1430
+    }
+  ],
+  "audio": [
+    {
+      "id": "s1-steps",
+      "assetId": "footsteps",
+      "bus": "sfx",
+      "startFrame": 0,
+      "durationFrames": 120,
+      "gainDb": -4,
+      "fadeOutFrames": 6
+    },
+    {
+      "id": "s1-buzz",
+      "assetId": "lamp-buzz",
+      "bus": "sfx",
+      "startFrame": 68,
+      "durationFrames": 30,
+      "gainDb": -8
+    }
+  ]
+}

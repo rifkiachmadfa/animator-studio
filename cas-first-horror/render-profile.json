@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "1.0.0",
+  "id": "vertical-1080p30",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "container": "mp4",
+  "video": {
+    "codec": "h264",
+    "pixelFormat": "yuv420p",
+    "crf": 18
+  },
+  "audio": {
+    "codec": "aac",
+    "bitrateKbps": 192,
+    "sampleRate": 48000,
+    "channels": 2
+  },
+  "color": "bt709"
+}
