@@ -19,6 +19,10 @@
 - [ ] Character rig parts and expression state system
 - [ ] Browser preview harness
 
+## Audio track — Audio Engine
+- [ ] A0 decisions (ADR-004 to 006): awaiting approval
+- [ ] A1-A7: see `AUDIO_ENGINE.md`
+
 ## Phase 3 — Render service
 - [ ] API upload/import and project metadata
 - [ ] Redis + BullMQ job queue

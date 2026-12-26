@@ -1,0 +1,99 @@
+# Audio Engine Plan (A0-A7)
+
+Decisions: ADR-004 (engine, clock, SFX, rules), ADR-005 (voice-over timing), ADR-006 (CLI, project file, privacy).
+
+## Data flow
+
+```text
+voice/*.wav -> ingest -> duration sync ----------------\
+            -> transcriber -> captions (review) --------> project file + base/ -> build/v<N> (package 1.0)
+scene brief + seed + SFX library -> rules (review) ----/
+
+build/v<N> -> validator -> evaluate(frame) -> renderer
+                        -> mixer (PCM)     -> preview now, AAC in Phase 3
+```
+
+## Gate for every phase
+- `pnpm check` and **all** browser tests pass.
+- Package 1.0 stays unchanged and the existing sample still loads.
+- No rendered or audible result is claimed without a test or a named manual check.
+- A phase starts only after the owner approves the one before it.
+
+## Phases
+
+### A0: Decisions
+- **Scope:** ADR-004, 005, 006, this plan, TEST_PLAN cases, regression tests for existing behaviour that the decisions rely on.
+- **Accept:**
+  1. The ADRs record every owner decision, including: ending loop cues follow the new scene end and one-shots do not; a fade-out moves to the new end; audio without license stays valid with a warning and blocks export of a new version; A4 accepts only spec WAV.
+  2. TEST_PLAN lists a case for each rule and states which are automated now.
+  3. E1, E2, E3 and P1 pass.
+  4. `pnpm check` and all browser tests pass.
+  5. No change to schemas, `PACKAGE_SPEC.md`, runtime or validator source, or the sample package.
+  6. The owner approves the result.
+
+### A1: WAV and mixer
+- **Scope:** `packages/audio`: WAV parser and rules, source-length rules, polyphony, pure mixer. Sample bus fix (`s3-whisper` to `sfx`). Warning `ASSET_LICENSE_MISSING`.
+- **Accept:** TEST_PLAN A1-A15 and P2 pass (A16 is Phase 3), P1 still passes; any chunk size gives identical samples; malformed WAV gives an error, never a crash.
+- **Tests:** unit per case with golden PCM; integration: mix of the sample twice and against stored values; regression: sample pictures unchanged.
+- **Docs:** TEST_PLAN, PACKAGE_SPEC section 5 (warning), COMPATIBILITY changelog (new codes, `validatorVersion`), sample README.
+
+### A2: Audio preview
+- **Scope:** audio transport and audio clock (ADR-004 section 6).
+- **Accept:** play, pause, resume, stop, seek and scene selection schedule the sample offset of the shown frame; position differs from the frame by at most one frame in the browser test; end of timeline plays the last frame's audio.
+- **Tests:** unit with a fake audio clock; browser tests with a real `AudioContext`; manual listening check by the owner.
+- **Docs:** scene-runtime README, progress file.
+
+### A3: Caption drawing
+- **Scope:** draw captions per spec section 12; missing glyph detection.
+- **Accept:** V6 passes; the same frame gives the same pixels after any seek; a missing glyph is an error.
+- **Tests:** golden images, seek determinism, integration over the sample.
+- **Docs:** changelog and new engine version (sample pictures change), TEST_PLAN.
+
+### A4: Voice-over ingestion and timing
+- **Scope:** CLI, `packages/authoring`, project schema, ADR-005 duration rules, silence analysis (reporting only).
+- **Accept:** TEST_PLAN E4-E8, P3 and F1 pass; longer voice-over holds the last frame; shorter leaves `D_base`; global cues rebased; output passes the validator; two builds are equal; `base/` untouched.
+- **Tests:** unit for the formulas and rebasing; integration from project to loaded package; regression for packages without voice-over.
+- **Docs:** CLI guide, project file schema.
+
+### A5: Transcription and captions
+- **Scope:** `Transcriber` interface, one local adapter after an evaluation on Indonesian speech, script alignment, segmentation, manual edits.
+- **Accept:** captions fit spec limits; manual edits survive a rerun; nothing is sent out without consent for that run.
+- **Tests:** fake transcriber; alignment and segmentation units; a test that fails on network use.
+- **Docs:** privacy and setup guide, licenses of the adapter and model.
+
+### A6: SFX library
+- **Scope:** catalog schema, first licensed set, list and preview in the CLI.
+- **Accept:** every entry has source, license, proof and a matching hash; files meet the WAV rules.
+- **Tests:** catalog validation over all entries; hash mismatch fails.
+- **Docs:** LICENSES_AND_ATTRIBUTION, how to add a sound.
+
+### A7: Horror Intelligence
+- **Scope:** rules, intensity levels, placement, reasons, user overrides.
+- **Accept:** same inputs give the same cues; no stinger without a trigger event; at most 16 sounding; only library sounds; imported and manual cues preserved.
+- **Tests:** unit per rule; golden output for a fixed seed; integration to a validated package.
+- **Docs:** intensity guide, brief format.
+
+## Intensity levels (tuned in A7)
+
+| Level | Character of the placement |
+|---|---|
+| 1 Calm | Sparse room tone and small spot sounds |
+| 2 Uneasy | Odd isolated sounds, long gaps |
+| 3 Suspense | A tension bed, slowly rising density |
+| 4 High Tension | Denser layers and closer spot sounds |
+| 5 Shock | Strong contrast around explicit events |
+
+No level adds a stinger by itself.
+
+## Not in this plan
+AI voice or SFX generation, ducking, package 1.1, upload, API, AAC encoding (Phase 3), timeline editor (Phase 4).
+
+## Risks
+| Risk | Handling |
+|---|---|
+| Audio clock changes playback behaviour | Optional transport; existing playback tests stay |
+| Caption glyph check needs font parsing | Spike at the start of A3 |
+| Decode and mix time or memory on long episodes | Chunked mix; measure in A1 and A2 |
+| Indonesian word timing quality unknown | Evaluate before choosing an adapter; manual edit |
+| No suitably licensed sounds | Start small; keep restricted files outside the repository |
+| Phase 1 still incomplete | Upload gate (ADR-006) |

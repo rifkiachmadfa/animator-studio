@@ -77,6 +77,24 @@ C8–C13 are checked after expansion.
 | A15 | Two inputs 0.5 and 0.25 | 0.75 (no automatic input scaling) |
 | A16 | Encoded MP4 | T video frames; `0 <= extra audio samples < 1024` |
 
+## Audio Engine decision cases
+ADR-004 to 006. "Now" cases are automated in `packages/scene-runtime/tests/extension.test.ts`; the others are written with the named phase.
+
+| ID | Case | Expected | Automated |
+|---|---|---|---|
+| E1 | Scene without fade-out made 90 frames longer | old frames identical; added frames equal the old last frame | now |
+| E2 | Scene with fade-out made 90 frames longer | content holds; no fade at the old position; same fade curve at the new end | now |
+| E3 | Lengthened sample with `s2-heart` and `bed-drone` extended | no validation errors | now |
+| E4 | Loop cue ending at `D_base`; scene grows | only `durationFrames` grows, by the same amount; trim, gain, fades unchanged | A4 |
+| E5 | One-shot ending at `D_base`; loop ending before it | both unchanged | A4 |
+| E6 | Global loop cue ending at or after the insertion point; global one-shot spanning it | loop end moves; one-shot duration kept, with a warning | A4 |
+| E7 | Extended loop with trim: samples before and after the old end | source index follows spec section 11 without a jump at the old end | A4 |
+| E8 | Extension that exceeds 16 sounding cues or a duration limit | error; nothing written | A4 |
+| P1 | Audio assets without `license` | package valid | now |
+| P2 | Same package | one `ASSET_LICENSE_MISSING` warning per such asset; none for the sample | A1 |
+| P3 | Export of a new version with audio lacking source or license | refused; nothing written; input unchanged | A4 |
+| F1 | Voice-over input: PCM 16 and 24 bit, mono and stereo, extensible PCM; MP3, M4A, 44.1 kHz, 8 bit, 32-bit float | first group accepted unchanged; second rejected, nothing converted | A4 |
+
 ## Visual regression cases
 
 | ID | Subject | Check |
