@@ -82,6 +82,8 @@ export async function mountScene(
     const node = document.createElement('img');
     node.style.cssText = `${SPRITE}width:${width}px;height:${height}px;`;
     node.alt = '';
+    // A hidden scene that becomes visible must paint complete on its first frame.
+    node.decoding = 'sync';
     node.draggable = false;
     node.dataset['asset'] = assetId;
     node.src = mediaFor(assetId).url;

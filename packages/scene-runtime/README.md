@@ -2,7 +2,7 @@
 
 Deterministic scene runtime. Uses a CAS-owned frame evaluator (ADR-003). Never executes package code.
 
-Current state (Phase 2C): package loading, runtime model, asset resolution, errors, frame evaluator, scene renderer. No playback yet.
+Current state (Phase 2D): package loading, runtime model, asset resolution, errors, frame evaluator, scene renderer, playback. No preview page yet.
 
 ```ts
 const pkg = await loadPackage(files); // Map<path, Uint8Array>; throws PackageLoadError
@@ -23,6 +23,21 @@ renderer.destroy(); // removes the DOM and revokes object URLs
 ```
 
 The default size is the render profile; pass `{ scale }` for a smaller preview. One renderer draws one scene; to change scene, destroy it and mount the next. Captions are not drawn yet (`renderer.unsupported` says so). Package SVG is loaded through `<img>`, never inlined.
+
+## Playback
+
+```ts
+const player = await createPlayer(host, pkg, { scale: 0.5 }); // every scene mounted; frame 0, stopped
+player.subscribe((state) => {}); // status, frame, time, fps, duration, sceneId, sceneFrame, ...
+player.play();
+player.pause();
+player.seek(200); // global frame
+player.seekScene('scene-002', 10);
+player.stop(); // back to global frame 0
+player.destroy();
+```
+
+The global integer frame is the only position. The clock only picks the frame that is due: a late tick skips frames. Reaching the last frame pauses, and `play()` then starts over. `createPlaybackController` is the same logic without a DOM. Playback is silent.
 
 ## Tests
 

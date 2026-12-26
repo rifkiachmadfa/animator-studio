@@ -1,0 +1,803 @@
+diff --git a/docs/PHASE_2_PROGRESS.md b/docs/PHASE_2_PROGRESS.md
+index 2b4efd9..b00f197 100644
+--- a/docs/PHASE_2_PROGRESS.md
++++ b/docs/PHASE_2_PROGRESS.md
+@@ -1,8 +1,8 @@
+ # Phase 2 Progress
+ 
+-- Last completed subphase: **2C — Scene Renderer**
+-- Next subphase: **2D** (not started): playback controller and global-frame mapping.
+-- The sample package is still missing, so nothing has been verified against it. 2C is verified with the unit fixture only.
++- Last completed subphase: **2D — Playback & Scene Control**
++- Next subphase: **2E** (not started): browser preview page in `apps/studio`.
++- Sample package `cas-first-horror/` loads with no warnings and plays in the browser tests. Captions and audio are not output yet.
+ 
+ ## Phase 1 status (incomplete)
+ At the start of 2A (commit `dfc9e27`) the repository had the specification only. 2A added the part of Phase 1 it depends on.
+@@ -15,7 +15,8 @@ At the start of 2A (commit `dfc9e27`) the repository had the specification only.
+ | ZIP inspection and limits | Missing |
+ | SVG allowlist, media signatures, WAV rules | Missing |
+ | Validation report envelope (`packageHash`, `stats`) | Missing |
+-| Sample package and golden data | Missing |
++| Sample package | Added as `cas-first-horror/` (folder, no ZIP) |
++| Golden data | Missing |
+ 
+ ## 2A delivered
+ - `@cas/contracts`: `validateDocuments`, `parseStrictJson`, types, precompiled validators.
+@@ -35,8 +36,14 @@ At the start of 2A (commit `dfc9e27`) the repository had the specification only.
+ - Browser tests (`pnpm test:browser`, Playwright 1.63.0, bundled Chromium, `--disable-gpu`, sRGB).
+ - TEST_PLAN cases covered: C1-C3, V2-V5, V7-V11. V3, V4, V5, V7 use point samples against the formulas, not golden images.
+ 
++## 2D delivered
++- `createPlaybackController(timeline, { clock, apply })`: play, pause, stop, seek, seekScene, state with frame, time, FPS and duration, subscriptions. The global integer frame is the only position.
++- `createPlayer(host, pkg, { scale?, clock? })`: one renderer per scene, one visible, synchronous scene switching.
++- New error code: `PLAYER_DESTROYED`. Part and element images decode synchronously.
++- Choices not fixed by the spec: stop returns to global frame 0; the last frame pauses and play then starts over; seek while not playing leaves the status `paused`; no looping.
++
+ ## Not yet built
+-Captions, playback, global-frame mapping, Studio UI and browser preview.
++Captions, audio playback, Studio UI and browser preview.
+ 
+ ## Schema choices to approve
+ `PACKAGE_SPEC.md` leaves these open. The schemas chose:
+@@ -52,6 +59,10 @@ Captions, playback, global-frame mapping, Studio UI and browser preview.
+ - Audio rules that need the source length (trim, loop, polyphony) are not checked.
+ - Schema error messages for cues are generic.
+ 
++## Playback limits
++- All scenes are mounted up front and each holds its own images. Fine for the sample (3 scenes); not measured near the 100-scene limit.
++- Playback follows real time. A hidden browser tab stops animation frames, and playback jumps ahead when it returns.
++
+ ## Renderer limits
+ - Captions are not drawn. A missing glyph must be a render error (spec section 12), which needs font parsing; `unsupported` reports `captions`.
+ - V1 (SVG `clipPath`/`mask` golden image) and V6 (fonts) are not covered.
+diff --git a/packages/scene-runtime/README.md b/packages/scene-runtime/README.md
+index 63a8779..e07b71a 100644
+--- a/packages/scene-runtime/README.md
++++ b/packages/scene-runtime/README.md
+@@ -2,7 +2,7 @@
+ 
+ Deterministic scene runtime. Uses a CAS-owned frame evaluator (ADR-003). Never executes package code.
+ 
+-Current state (Phase 2C): package loading, runtime model, asset resolution, errors, frame evaluator, scene renderer. No playback yet.
++Current state (Phase 2D): package loading, runtime model, asset resolution, errors, frame evaluator, scene renderer, playback. No preview page yet.
+ 
+ ```ts
+ const pkg = await loadPackage(files); // Map<path, Uint8Array>; throws PackageLoadError
+@@ -24,6 +24,21 @@ renderer.destroy(); // removes the DOM and revokes object URLs
+ 
+ The default size is the render profile; pass `{ scale }` for a smaller preview. One renderer draws one scene; to change scene, destroy it and mount the next. Captions are not drawn yet (`renderer.unsupported` says so). Package SVG is loaded through `<img>`, never inlined.
+ 
++## Playback
++
++```ts
++const player = await createPlayer(host, pkg, { scale: 0.5 }); // every scene mounted; frame 0, stopped
++player.subscribe((state) => {}); // status, frame, time, fps, duration, sceneId, sceneFrame, ...
++player.play();
++player.pause();
++player.seek(200); // global frame
++player.seekScene('scene-002', 10);
++player.stop(); // back to global frame 0
++player.destroy();
++```
++
++The global integer frame is the only position. The clock only picks the frame that is due: a late tick skips frames. Reaching the last frame pauses, and `play()` then starts over. `createPlaybackController` is the same logic without a DOM. Playback is silent.
++
+ ## Tests
+ 
+ `pnpm test` runs in Node. `pnpm test:browser` needs a built workspace and Chromium (`pnpm exec playwright install chromium`).
+diff --git a/packages/scene-runtime/src/errors.ts b/packages/scene-runtime/src/errors.ts
+index 4f3a1ed..169ce1d 100644
+--- a/packages/scene-runtime/src/errors.ts
++++ b/packages/scene-runtime/src/errors.ts
+@@ -1,6 +1,6 @@
+ import type { Issue } from '@cas/contracts';
+ 
+-export type RuntimeErrorCode = 'PACKAGE_INVALID' | 'ASSET_NOT_FOUND' | 'ASSET_TYPE' | 'SCENE_NOT_FOUND' | 'CHARACTER_NOT_FOUND' | 'FRAME_OUT_OF_RANGE' | 'ASSET_INVALID' | 'STATE_MISMATCH' | 'RENDERER_DESTROYED';
++export type RuntimeErrorCode = 'PACKAGE_INVALID' | 'ASSET_NOT_FOUND' | 'ASSET_TYPE' | 'SCENE_NOT_FOUND' | 'CHARACTER_NOT_FOUND' | 'FRAME_OUT_OF_RANGE' | 'ASSET_INVALID' | 'STATE_MISMATCH' | 'RENDERER_DESTROYED' | 'PLAYER_DESTROYED';
+ 
+ export class RuntimeError extends Error {
+   override readonly name: string = 'RuntimeError';
+diff --git a/packages/scene-runtime/src/index.ts b/packages/scene-runtime/src/index.ts
+index bf3a167..62f6e5d 100644
+--- a/packages/scene-runtime/src/index.ts
++++ b/packages/scene-runtime/src/index.ts
+@@ -7,3 +7,5 @@ export { ease } from './evaluator/easing.js';
+ export type * from './evaluator/render-state.js';
+ export { mountScene, type MountOptions, type SceneRenderer } from './renderer/render.js';
+ export { apply, cameraMatrix, elementMatrix, multiply, partTransforms, type Matrix, type PartTransform, type Point } from './renderer/transforms.js';
++export { createPlaybackController, type Clock, type ControllerOptions, type PlaybackController, type PlaybackState, type PlaybackStatus, type Timeline } from './playback/controller.js';
++export { createPlayer, type Player, type PlayerOptions } from './playback/player.js';
+diff --git a/packages/scene-runtime/src/playback/controller.ts b/packages/scene-runtime/src/playback/controller.ts
+new file mode 100644
+index 0000000..d5a34aa
+--- /dev/null
++++ b/packages/scene-runtime/src/playback/controller.ts
+@@ -0,0 +1,209 @@
++/**
++ * Playback over the global timeline. The integer global frame is the only position;
++ * scene, local frame and seconds are derived from it. The clock only decides which
++ * frame is due, so what a frame looks like never depends on timing.
++ */
++import { RuntimeError } from '../errors.js';
++
++export interface Clock {
++  /** Milliseconds, never decreasing. */
++  now(): number;
++  /** Calls back once, later. */
++  requestFrame(callback: () => void): number;
++  cancelFrame(handle: number): void;
++}
++
++export interface Timeline {
++  readonly fps: number;
++  /** In playing order, without gaps (RuntimePackage.scenes). */
++  readonly scenes: readonly { readonly id: string; readonly startFrame: number; readonly durationFrames: number }[];
++}
++
++export type PlaybackStatus = 'stopped' | 'playing' | 'paused';
++
++export interface PlaybackState {
++  readonly status: PlaybackStatus;
++  readonly fps: number;
++  /** Global frame, 0 .. totalFrames - 1. */
++  readonly frame: number;
++  readonly totalFrames: number;
++  /** frame / fps, in seconds. */
++  readonly time: number;
++  /** totalFrames / fps, in seconds. */
++  readonly duration: number;
++  readonly sceneId: string;
++  readonly sceneIndex: number;
++  /** Local frame of the current scene. */
++  readonly sceneFrame: number;
++  readonly sceneDurationFrames: number;
++  readonly sceneTime: number;
++  readonly sceneDuration: number;
++}
++
++export interface PlaybackController {
++  getState(): PlaybackState;
++  /** Continues from the current frame; from the last frame it starts over. */
++  play(): void;
++  pause(): void;
++  /** Stops and returns to global frame 0. */
++  stop(): void;
++  /** Shows a global frame. Keeps playing if playing, otherwise pauses there. */
++  seek(frame: number): void;
++  /** Like seek, addressed by scene and local frame. */
++  seekScene(sceneId: string, sceneFrame?: number): void;
++  /** Called after every change of frame or status. Returns the unsubscribe function. */
++  subscribe(listener: (state: PlaybackState) => void): () => void;
++  destroy(): void;
++}
++
++export interface ControllerOptions {
++  readonly clock: Clock;
++  /** Draws a state. Runs before listeners; if it throws, playback pauses. */
++  readonly apply?: (state: PlaybackState) => void;
++}
++
++/** Keeps rounding in elapsed * fps / 1000 from showing the previous frame at an exact boundary. */
++const EPSILON = 1e-6;
++
++export function createPlaybackController(timeline: Timeline, { clock, apply }: ControllerOptions): PlaybackController {
++  const { fps, scenes } = timeline;
++  const last = scenes[scenes.length - 1];
++  if (!last) throw new RangeError('A timeline needs at least one scene');
++  const totalFrames = last.startFrame + last.durationFrames;
++
++  let status: PlaybackStatus = 'stopped';
++  let frame = 0;
++  /** While playing: the frame shown at anchorTime. */
++  let anchorFrame = 0;
++  let anchorTime = 0;
++  let handle: number | undefined;
++  let destroyed = false;
++  const listeners = new Set<(state: PlaybackState) => void>();
++
++  const getState = (): PlaybackState => {
++    let index = scenes.length - 1;
++    while (scenes[index]!.startFrame > frame) index--;
++    const scene = scenes[index]!;
++    const sceneFrame = frame - scene.startFrame;
++    return Object.freeze({
++      status, fps, frame, totalFrames,
++      time: frame / fps,
++      duration: totalFrames / fps,
++      sceneId: scene.id,
++      sceneIndex: index,
++      sceneFrame,
++      sceneDurationFrames: scene.durationFrames,
++      sceneTime: sceneFrame / fps,
++      sceneDuration: scene.durationFrames / fps,
++    });
++  };
++
++  const cancel = () => {
++    if (handle !== undefined) clock.cancelFrame(handle);
++    handle = undefined;
++  };
++
++  const anchor = () => {
++    anchorFrame = frame;
++    anchorTime = clock.now();
++  };
++
++  const change = (nextStatus: PlaybackStatus, nextFrame: number) => {
++    const frameChanged = nextFrame !== frame;
++    if (!frameChanged && nextStatus === status) return;
++    frame = nextFrame;
++    status = nextStatus;
++    if (frameChanged) {
++      try {
++        apply?.(getState());
++      } catch (error) {
++        cancel();
++        status = 'paused';
++        throw error;
++      }
++    }
++    for (const listener of [...listeners]) listener(getState());
++  };
++
++  const schedule = () => {
++    handle = clock.requestFrame(tick);
++  };
++
++  const tick = () => {
++    handle = undefined;
++    if (status !== 'playing') return;
++    // A late tick skips frames: playback follows real time.
++    const due = anchorFrame + Math.floor(((clock.now() - anchorTime) * fps) / 1000 + EPSILON);
++    if (due >= totalFrames - 1) {
++      change('paused', totalFrames - 1);
++      return;
++    }
++    // Scheduled first, so that a listener calling pause() cancels it.
++    schedule();
++    change('playing', due);
++  };
++
++  const alive = () => {
++    if (destroyed) throw new RuntimeError('PLAYER_DESTROYED', 'Playback was destroyed');
++  };
++
++  const seek = (target: number) => {
++    alive();
++    if (!Number.isInteger(target) || target < 0 || target >= totalFrames) {
++      throw new RuntimeError('FRAME_OUT_OF_RANGE', `Frame ${target} is not an integer in 0..${totalFrames - 1}`);
++    }
++    if (status === 'playing') {
++      anchorFrame = target;
++      anchorTime = clock.now();
++      change('playing', target);
++    } else {
++      change('paused', target);
++    }
++  };
++
++  return Object.freeze({
++    getState,
++    seek,
++    play() {
++      alive();
++      if (status === 'playing') return;
++      const restart = frame === totalFrames - 1;
++      cancel();
++      anchorFrame = restart ? 0 : frame;
++      anchorTime = clock.now();
++      schedule();
++      change('playing', anchorFrame);
++    },
++    pause() {
++      alive();
++      if (status !== 'playing') return;
++      cancel();
++      anchor();
++      change('paused', frame);
++    },
++    stop() {
++      alive();
++      cancel();
++      change('stopped', 0);
++    },
++    seekScene(sceneId: string, sceneFrame = 0) {
++      alive();
++      const scene = scenes.find((s) => s.id === sceneId);
++      if (!scene) throw new RuntimeError('SCENE_NOT_FOUND', `Unknown scene "${sceneId}"`);
++      if (!Number.isInteger(sceneFrame) || sceneFrame < 0 || sceneFrame >= scene.durationFrames) {
++        throw new RuntimeError('FRAME_OUT_OF_RANGE', `Frame ${sceneFrame} is not an integer in 0..${scene.durationFrames - 1} of "${sceneId}"`);
++      }
++      seek(scene.startFrame + sceneFrame);
++    },
++    subscribe(listener: (state: PlaybackState) => void) {
++      alive();
++      listeners.add(listener);
++      return () => { listeners.delete(listener); };
++    },
++    destroy() {
++      destroyed = true;
++      cancel();
++      listeners.clear();
++    },
++  });
++}
+diff --git a/packages/scene-runtime/src/playback/player.ts b/packages/scene-runtime/src/playback/player.ts
+new file mode 100644
+index 0000000..6bb6d76
+--- /dev/null
++++ b/packages/scene-runtime/src/playback/player.ts
+@@ -0,0 +1,76 @@
++/** A playback controller that draws a package: one renderer per scene, one visible. */
++import { evaluate } from '../evaluator/evaluate.js';
++import type { RuntimePackage } from '../model.js';
++import { mountScene, type MountOptions, type SceneRenderer } from '../renderer/render.js';
++import { createPlaybackController, type Clock, type PlaybackController, type PlaybackState } from './controller.js';
++
++export interface PlayerOptions extends MountOptions {
++  /** Default: performance.now and requestAnimationFrame of the host's window. */
++  readonly clock?: Clock;
++}
++
++export interface Player extends PlaybackController {
++  /** Content in the package that is not drawn yet. */
++  readonly unsupported: readonly 'captions'[];
++}
++
++function windowClock(host: HTMLElement): Clock {
++  const view = host.ownerDocument.defaultView!;
++  return {
++    now: () => view.performance.now(),
++    requestFrame: (callback) => view.requestAnimationFrame(callback),
++    cancelFrame: (handle) => view.cancelAnimationFrame(handle),
++  };
++}
++
++/**
++ * Mounts every scene up front, so switching scenes during playback or seeking never
++ * waits for loading. Resolves showing global frame 0, stopped. Silent: no audio yet.
++ */
++export async function createPlayer(host: HTMLElement, pkg: RuntimePackage, options: PlayerOptions = {}): Promise<Player> {
++  const root = host.ownerDocument.createElement('div');
++  root.style.cssText = 'all:initial;display:block;';
++  const views: { wrapper: HTMLElement; renderer: SceneRenderer }[] = [];
++  const release = () => {
++    views.forEach((v) => v.renderer.destroy());
++    root.remove();
++  };
++
++  try {
++    for (const scene of pkg.scenes) {
++      const wrapper = host.ownerDocument.createElement('div');
++      wrapper.style.cssText = 'all:initial;display:none;';
++      root.append(wrapper);
++      const renderer = await mountScene(wrapper, pkg, scene.id, options.scale === undefined ? {} : { scale: options.scale });
++      views.push({ wrapper, renderer });
++    }
++
++    let visible = 0;
++    const draw = (state: PlaybackState) => {
++      const scene = pkg.scenes[state.sceneIndex]!;
++      // Draw before showing, so a switched-to scene never flashes its previous frame.
++      views[state.sceneIndex]!.renderer.render(evaluate(scene, pkg.characters, state.sceneFrame));
++      if (visible !== state.sceneIndex) {
++        views[visible]!.wrapper.style.display = 'none';
++        visible = state.sceneIndex;
++      }
++      views[visible]!.wrapper.style.display = 'block';
++    };
++
++    const controller = createPlaybackController(pkg, { clock: options.clock ?? windowClock(host), apply: draw });
++    draw(controller.getState());
++    host.append(root);
++
++    return Object.freeze({
++      ...controller,
++      unsupported: Object.freeze([...new Set(views.flatMap((v) => v.renderer.unsupported))]),
++      destroy() {
++        controller.destroy();
++        release();
++      },
++    });
++  } catch (error) {
++    release();
++    throw error;
++  }
++}
+diff --git a/packages/scene-runtime/src/renderer/render.ts b/packages/scene-runtime/src/renderer/render.ts
+index ec9de77..f9ed33e 100644
+--- a/packages/scene-runtime/src/renderer/render.ts
++++ b/packages/scene-runtime/src/renderer/render.ts
+@@ -82,6 +82,8 @@ export async function mountScene(
+     const node = document.createElement('img');
+     node.style.cssText = `${SPRITE}width:${width}px;height:${height}px;`;
+     node.alt = '';
++    // A hidden scene that becomes visible must paint complete on its first frame.
++    node.decoding = 'sync';
+     node.draggable = false;
+     node.dataset['asset'] = assetId;
+     node.src = mediaFor(assetId).url;
+diff --git a/packages/scene-runtime/tests/browser/player.test.ts b/packages/scene-runtime/tests/browser/player.test.ts
+new file mode 100644
+index 0000000..d4a9434
+--- /dev/null
++++ b/packages/scene-runtime/tests/browser/player.test.ts
+@@ -0,0 +1,119 @@
++import { readdirSync, readFileSync } from 'node:fs';
++import { join, relative } from 'node:path';
++import { fileURLToPath } from 'node:url';
++import type { Page } from 'playwright';
++import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
++import { fill, files, pixels, plane, screenshot, startBrowser } from './harness.js';
++
++/** The repository's sample package, read as it is. */
++const SAMPLE = fileURLToPath(new URL('../../../../cas-first-horror', import.meta.url));
++const sample = Object.fromEntries(readdirSync(SAMPLE, { recursive: true, withFileTypes: true })
++  .filter((e) => e.isFile())
++  .map((e) => {
++    const path = join(e.parentPath, e.name);
++    return [relative(SAMPLE, path), readFileSync(path).toString('base64')];
++  }));
++/** Half size of the 1080×1920 stage. */
++const [W, H] = [540, 960];
++
++let browser: Awaited<ReturnType<typeof startBrowser>>;
++let page: Page;
++beforeAll(async () => { browser = await startBrowser(); });
++beforeEach(async () => {
++  await page?.close();
++  page = await browser.page();
++  await page.setViewportSize({ width: W, height: H });
++});
++afterAll(async () => { await browser?.close(); });
++
++/** window.player, with window.advance(ms) driving a manual clock unless realClock. */
++async function start(packageFiles: Record<string, string>, { scale = 0.5, realClock = false } = {}) {
++  await page.evaluate(async ({ packageFiles, scale, realClock }) => {
++    const w = window as any;
++    const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
++    w.pkg = await w.cas.loadPackage(new Map(Object.entries(packageFiles).map(([p, b]) => [p, bytes(b as string)])));
++    let now = 0;
++    let pending: (() => void)[] = [];
++    w.advance = (ms: number) => { now += ms; const due = pending; pending = []; due.forEach((f) => f()); };
++    const clock = { now: () => now, requestFrame: (f: () => void) => pending.push(f), cancelFrame: () => { pending = []; } };
++    w.player = await w.cas.createPlayer(document.getElementById('host'), w.pkg, { scale, ...(realClock ? {} : { clock }) });
++  }, { packageFiles, scale, realClock });
++}
++
++const run = <T>(script: string) => page.evaluate(script) as Promise<T>;
++const visibleScenes = () => page.locator('[data-cas-scene]').evaluateAll((nodes) =>
++  nodes.filter((n) => n.getClientRects().length > 0).map((n) => (n as HTMLElement).dataset['casScene']));
++
++describe('scene switching', () => {
++  const colors = () => files({ planes: [plane('p', [fill('f', 100, 200, 200, 400, '#ff0000')])] }, (d) => {
++    d.manifest.scenes[1].transitionIn = { type: 'cut' };
++    d.scenes[1].planes = [plane('p', [fill('g', 100, 200, 200, 400, '#0000ff')])];
++  });
++  const center = async () => (await pixels(page, [[100, 200]], 200, 400))[0];
++
++  it('shows exactly one scene, forward, backward and during playback', async () => {
++    await start(colors(), { scale: 1 });
++    expect([await visibleScenes(), await center()]).toEqual([['scene-001'], [255, 0, 0]]);
++    await run('player.seek(60)');
++    expect([await visibleScenes(), await center()]).toEqual([['scene-002'], [0, 0, 255]]);
++    await run('player.seek(59)');
++    expect([await visibleScenes(), await center()]).toEqual([['scene-001'], [255, 0, 0]]);
++    await run('player.play(); advance(100)');
++    expect([await visibleScenes(), await center()]).toEqual([['scene-002'], [0, 0, 255]]);
++    await run('player.stop()');
++    expect(await visibleScenes()).toEqual(['scene-001']);
++  });
++
++  it('removes everything on destroy', async () => {
++    await start(colors(), { scale: 1 });
++    await run('player.destroy()');
++    expect(await page.locator('#host > *').count()).toBe(0);
++  });
++});
++
++describe('sample package cas-first-horror', () => {
++  it('loads and reports what is not drawn', async () => {
++    await start(sample);
++    expect(await run('[player.getState().totalFrames, player.getState().duration, pkg.warnings.length, player.unsupported]'))
++      .toEqual([450, 15, 0, ['captions']]);
++  });
++
++  it('gives the same pixels after seeking across scenes in any order', async () => {
++    await start(sample);
++    const frames = [60, 149, 150, 299, 300, 420];
++    const first = new Map<number, Buffer>();
++    for (const frame of frames) {
++      await run(`player.seek(${frame})`);
++      first.set(frame, await screenshot(page, W, H));
++    }
++    for (const frame of [300, 60, 420, 149, 299, 150, 60]) {
++      await run(`player.seek(${frame})`);
++      expect((await screenshot(page, W, H)).equals(first.get(frame)!), `frame ${frame}`).toBe(true);
++    }
++    // 149 and 150 are the two sides of a cut between matching shots; all others differ.
++    expect(first.get(149)!.equals(first.get(150)!)).toBe(true);
++    expect(new Set([...first.values()].map((b) => b.toString('base64'))).size).toBe(frames.length - 1);
++  });
++
++  it('starts and ends black because of its fades', async () => {
++    await start(sample);
++    const points: [number, number][] = [[270, 480], [100, 800]];
++    expect(await pixels(page, points, W, H)).toEqual([[0, 0, 0], [0, 0, 0]]);
++    await run('player.seek(449)');
++    expect(await pixels(page, points, W, H)).toEqual([[0, 0, 0], [0, 0, 0]]);
++  });
++
++  it('plays with the real browser clock, pauses and resumes', async () => {
++    await start(sample, { realClock: true });
++    await run('player.play()');
++    await page.waitForFunction('player.getState().frame >= 6');
++    await run('player.pause()');
++    const paused = await run<number>('player.getState().frame');
++    await page.waitForTimeout(300);
++    expect(await run('player.getState().frame')).toBe(paused);
++    // Resume near the end of scene 1: playback crosses the cut on its own.
++    await run('player.seek(147); player.play()');
++    await page.waitForFunction('player.getState().sceneId === "scene-002"');
++    expect(await visibleScenes()).toEqual(['scene-002']);
++  });
++});
+diff --git a/packages/scene-runtime/tests/playback.test.ts b/packages/scene-runtime/tests/playback.test.ts
+new file mode 100644
+index 0000000..3a6513c
+--- /dev/null
++++ b/packages/scene-runtime/tests/playback.test.ts
+@@ -0,0 +1,252 @@
++import { describe, expect, it } from 'vitest';
++import { createPlaybackController, evaluate, loadPackage, RuntimeError, type Clock, type PlaybackState } from '../src/index.js';
++import { makeFiles } from './fixture.js';
++
++/** Time moves only when the test says so. */
++function fakeClock() {
++  let now = 1000;
++  let serial = 0;
++  const pending = new Map<number, () => void>();
++  const clock: Clock = {
++    now: () => now,
++    requestFrame: (callback) => { pending.set(++serial, callback); return serial; },
++    cancelFrame: (handle) => { pending.delete(handle); },
++  };
++  return {
++    clock,
++    pending,
++    /** Advances time, then runs the callbacks that were waiting. */
++    advance(ms: number) {
++      now += ms;
++      const due = [...pending];
++      due.forEach(([id]) => pending.delete(id));
++      due.forEach(([, callback]) => callback());
++    },
++  };
++}
++
++/** Two scenes of 60 and 30 frames at 30 fps. */
++const timeline = { fps: 30, scenes: [
++  { id: 'scene-001', startFrame: 0, durationFrames: 60 },
++  { id: 'scene-002', startFrame: 60, durationFrames: 30 },
++] };
++
++function setup() {
++  const time = fakeClock();
++  const controller = createPlaybackController(timeline, { clock: time.clock });
++  const seen: PlaybackState[] = [];
++  controller.subscribe((s) => seen.push(s));
++  const at = () => [controller.getState().status, controller.getState().frame];
++  return { ...time, controller, seen, at };
++}
++
++describe('state', () => {
++  it('starts stopped at frame 0 and derives time and duration', () => {
++    const { controller, pending } = setup();
++    expect(controller.getState()).toEqual({
++      status: 'stopped', fps: 30, frame: 0, totalFrames: 90, time: 0, duration: 3,
++      sceneId: 'scene-001', sceneIndex: 0, sceneFrame: 0, sceneDurationFrames: 60, sceneTime: 0, sceneDuration: 2,
++    });
++    expect(pending.size).toBe(0);
++  });
++});
++
++describe('play, pause, resume, stop', () => {
++  it('shows the frame that is due, skipping frames after a late tick', () => {
++    const { controller, advance, at, seen } = setup();
++    controller.play();
++    advance(10);
++    expect(at()).toEqual(['playing', 0]);
++    advance(24); // 34 ms
++    expect(at()).toEqual(['playing', 1]);
++    advance(966); // 1000 ms
++    expect(at()).toEqual(['playing', 30]);
++    // One notification for play, then one per new frame.
++    expect(seen.map((s) => s.frame)).toEqual([0, 1, 30]);
++  });
++
++  it('does not drift with uneven ticks', () => {
++    const { controller, advance, at } = setup();
++    controller.play();
++    for (let i = 0; i < 100; i++) advance(10);
++    expect(at()).toEqual(['playing', 30]);
++  });
++
++  it('hits exact frame boundaries', () => {
++    const { controller, advance, at } = setup();
++    controller.play();
++    for (let n = 1; n < 89; n++) {
++      advance(1000 / 30);
++      expect(at()).toEqual(['playing', n]);
++    }
++  });
++
++  it('holds the frame while paused and resumes from it without a jump', () => {
++    const { controller, advance, at, pending } = setup();
++    controller.play();
++    advance(500);
++    controller.pause();
++    expect(pending.size).toBe(0);
++    advance(60_000);
++    expect(at()).toEqual(['paused', 15]);
++    controller.play();
++    expect(at()).toEqual(['playing', 15]);
++    advance(100);
++    expect(at()).toEqual(['playing', 18]);
++  });
++
++  it('stops at frame 0 from any state', () => {
++    const { controller, advance, at, pending } = setup();
++    controller.play();
++    advance(2500);
++    controller.stop();
++    expect(at()).toEqual(['stopped', 0]);
++    expect(pending.size).toBe(0);
++    controller.pause();
++    expect(at()).toEqual(['stopped', 0]);
++    controller.play();
++    advance(100);
++    expect(at()).toEqual(['playing', 3]);
++  });
++
++  it('pauses on the last frame, and play starts over from there', () => {
++    const { controller, advance, at, pending } = setup();
++    controller.play();
++    advance(10_000);
++    expect(at()).toEqual(['paused', 89]);
++    expect(pending.size).toBe(0);
++    controller.play();
++    expect(at()).toEqual(['playing', 0]);
++  });
++
++  it('keeps one loop when play is called twice', () => {
++    const { controller, pending } = setup();
++    controller.play();
++    controller.play();
++    expect(pending.size).toBe(1);
++  });
++
++  it('can be paused from a listener during playback', () => {
++    const { controller, advance, at, pending } = setup();
++    controller.subscribe((s) => { if (s.frame >= 3 && s.status === 'playing') controller.pause(); });
++    controller.play();
++    advance(100);
++    expect(at()).toEqual(['paused', 3]);
++    expect(pending.size).toBe(0);
++  });
++});
++
++describe('seek and scene switching', () => {
++  it('seeks forward and backward and stays paused', () => {
++    const { controller, advance, at } = setup();
++    for (const frame of [45, 3, 89, 60, 59, 0]) {
++      controller.seek(frame);
++      advance(1000);
++      expect(at()).toEqual(['paused', frame]);
++    }
++  });
++
++  it('continues from the target when seeking during playback', () => {
++    const { controller, advance, at } = setup();
++    controller.play();
++    advance(1000);
++    controller.seek(70);
++    advance(100);
++    expect(at()).toEqual(['playing', 73]);
++    controller.seek(5);
++    advance(100);
++    expect(at()).toEqual(['playing', 8]);
++  });
++
++  it('maps global frames to scenes at the boundary', () => {
++    const { controller } = setup();
++    const where = () => { const s = controller.getState(); return [s.sceneId, s.sceneFrame, s.sceneDurationFrames]; };
++    controller.seek(59);
++    expect(where()).toEqual(['scene-001', 59, 60]);
++    controller.seek(60);
++    expect(where()).toEqual(['scene-002', 0, 30]);
++    expect(controller.getState().time).toBe(2);
++  });
++
++  it('crosses into the next scene while playing', () => {
++    const { controller, advance } = setup();
++    controller.play();
++    advance(1900);
++    expect(controller.getState().sceneId).toBe('scene-001');
++    advance(200);
++    expect(controller.getState()).toMatchObject({ status: 'playing', sceneId: 'scene-002', sceneFrame: 3 });
++  });
++
++  it('jumps to a scene, keeping the status', () => {
++    const { controller, at } = setup();
++    controller.seekScene('scene-002');
++    expect(at()).toEqual(['paused', 60]);
++    controller.seekScene('scene-001', 10);
++    expect(at()).toEqual(['paused', 10]);
++    controller.play();
++    controller.seekScene('scene-002', 29);
++    expect(at()).toEqual(['playing', 89]);
++  });
++
++  it('rejects positions outside the timeline without moving', () => {
++    const { controller, at } = setup();
++    controller.seek(10);
++    for (const bad of [-1, 90, 1.5, NaN, Infinity]) {
++      expect(() => controller.seek(bad)).toThrow(expect.objectContaining({ code: 'FRAME_OUT_OF_RANGE' }));
++    }
++    expect(() => controller.seekScene('scene-002', 30)).toThrow(expect.objectContaining({ code: 'FRAME_OUT_OF_RANGE' }));
++    expect(() => controller.seekScene('nope')).toThrow(expect.objectContaining({ code: 'SCENE_NOT_FOUND' }));
++    expect(at()).toEqual(['paused', 10]);
++  });
++});
++
++describe('lifecycle', () => {
++  it('unsubscribes, cancels the loop on destroy and rejects later calls', () => {
++    const time = fakeClock();
++    const controller = createPlaybackController(timeline, { clock: time.clock });
++    const seen: number[] = [];
++    const off = controller.subscribe((s) => seen.push(s.frame));
++    controller.seek(4);
++    off();
++    controller.seek(5);
++    expect(seen).toEqual([4]);
++    controller.play();
++    controller.destroy();
++    controller.destroy();
++    expect(time.pending.size).toBe(0);
++    for (const call of [() => controller.play(), () => controller.pause(), () => controller.stop(), () => controller.seek(0)]) {
++      expect(call).toThrow(RuntimeError);
++    }
++  });
++
++  it('pauses instead of looping on an error when drawing fails', () => {
++    const time = fakeClock();
++    const controller = createPlaybackController(timeline, { clock: time.clock, apply: () => { throw new Error('draw failed'); } });
++    controller.play();
++    expect(() => time.advance(100)).toThrow('draw failed');
++    expect(controller.getState().status).toBe('paused');
++    expect(time.pending.size).toBe(0);
++  });
++});
++
++describe('determinism', () => {
++  it('evaluates the same frame identically however playback reached it', async () => {
++    const pkg = await loadPackage(makeFiles());
++    const time = fakeClock();
++    const states = new Map<number, string[]>();
++    const controller = createPlaybackController(pkg, { clock: time.clock, apply: (s) => {
++      const json = JSON.stringify(evaluate(pkg.scenes[s.sceneIndex]!, pkg.characters, s.sceneFrame));
++      states.set(s.frame, [...(states.get(s.frame) ?? []), json]);
++    } });
++    controller.play();
++    for (let i = 0; i < 40; i++) time.advance(70);
++    controller.pause();
++    for (const frame of [66, 2, 30, 4]) controller.seek(frame);
++    controller.stop();
++    controller.play();
++    for (let i = 0; i < 100; i++) time.advance(17);
++    const revisited = [...states.values()].filter((list) => list.length > 1);
++    expect(revisited.length).toBeGreaterThan(10);
++    for (const list of revisited) expect(new Set(list).size).toBe(1);
++  });
++});
