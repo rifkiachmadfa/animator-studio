@@ -4,14 +4,20 @@ import { JsonError, parseStrictJson } from './json.js';
 import { checkSemantics } from './semantics.js';
 import type { AssetIndex, Character, Manifest, PackageDocuments, RenderProfile, Scene } from './types.js';
 
+/**
+ * Raised when the validator accepts different input or reports different issues for the same
+ * `schemaVersion`. Changes are listed in docs/COMPATIBILITY.md.
+ */
+export const VALIDATOR_VERSION = '0.2.0';
+
 export type DocumentValidation =
   | { valid: true; documents: PackageDocuments; errors: []; warnings: Issue[] }
   | { valid: false; errors: Issue[]; warnings: Issue[] };
 
 /**
- * Validates the JSON documents and their cross references.
- * NOT a complete package validator: ZIP safety, SVG rules, media signatures and
- * cue conflicts are not checked here.
+ * Validates the JSON documents, their cross references and the audio files.
+ * NOT a complete package validator: ZIP safety, SVG rules and the signatures of
+ * media other than WAV are not checked here.
  */
 export function validateDocuments(files: ReadonlyMap<string, Uint8Array>): DocumentValidation {
   const issues = new IssueList();

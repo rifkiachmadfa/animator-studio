@@ -1,4 +1,5 @@
 /** Cross-document rules (PACKAGE_SPEC sections 1, 3-7, 11-13). */
+import { checkAudioRules } from './audio-rules.js';
 import { expandCues, findCueConflicts } from './channels.js';
 import type { IssueList } from './issues.js';
 import type { AssetType, Character, PackageDocuments, Scene } from './types.js';
@@ -209,6 +210,8 @@ export function checkSemantics(docs: PackageDocuments, files: ReadonlyMap<string
     });
     audio(scene.audio, D, file);
   }
+
+  checkAudioRules(docs, files, issues);
 
   for (const a of assetIndex.assets) if (!usedAssets.has(a.id)) issues.warn('REF_UNUSED_ASSET', assetFile, '', `Asset "${a.id}" is not used`);
   for (const c of characters) if (!usedCharacters.has(c.id)) issues.warn('REF_UNUSED_CHARACTER', 'manifest.json', '/characters', `Character "${c.id}" is not used`);

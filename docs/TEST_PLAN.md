@@ -77,8 +77,12 @@ C8–C13 are checked after expansion.
 | A15 | Two inputs 0.5 and 0.25 | 0.75 (no automatic input scaling) |
 | A16 | Encoded MP4 | T video frames; `0 <= extra audio samples < 1024` |
 
+A1 to A15 are automated in `packages/audio/tests/` (mixer and WAV reader) and, for the cases the validator reports, in `packages/contracts/tests/audio.test.ts`. A16 waits for the Phase 3 encoder.
+
+Clipped samples (A8) are counted as sample frames in which either channel was clipped.
+
 ## Audio Engine decision cases
-ADR-004 to 006. "Now" cases are automated in `packages/scene-runtime/tests/extension.test.ts`; the others are written with the named phase.
+ADR-004 to 006. "Now" and "A1" cases are automated; the others are written with the named phase.
 
 | ID | Case | Expected | Automated |
 |---|---|---|---|
@@ -91,7 +95,7 @@ ADR-004 to 006. "Now" cases are automated in `packages/scene-runtime/tests/exten
 | E7 | Extended loop with trim: samples before and after the old end | source index follows spec section 11 without a jump at the old end | A4 |
 | E8 | Extension that exceeds 16 sounding cues or a duration limit | error; nothing written | A4 |
 | P1 | Audio assets without `license` | package valid | now |
-| P2 | Same package | one `ASSET_LICENSE_MISSING` warning per such asset; none for the sample | A1 |
+| P2 | Same package | one `ASSET_LICENSE_MISSING` warning per such asset; none for the sample | now (A1) |
 | P3 | Export of a new version with audio lacking source or license | refused; nothing written; input unchanged | A4 |
 | F1 | Voice-over input: PCM 16 and 24 bit, mono and stereo, extensible PCM; MP3, M4A, 44.1 kHz, 8 bit, 32-bit float | first group accepted unchanged; second rejected, nothing converted | A4 |
 

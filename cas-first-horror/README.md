@@ -34,7 +34,7 @@ Expressions: `calm`, `wary`, `scared`, `terrified`.
 
 ## Audio
 
-All sounds are synthesised (48 kHz, 16-bit, mono): drone loop, lamp buzz, footsteps, door creak, heartbeat loop, whisper, sting. The whisper is a wordless noise effect, not recorded speech.
+All sounds are synthesised (48 kHz, 16-bit, mono): drone loop, lamp buzz, footsteps, door creak, heartbeat loop, whisper, sting. The whisper is a wordless noise effect, not recorded speech, and plays on the `sfx` bus (changed from `narration` in `packageVersion` 3; the mix is the same).
 
 ## Licensing
 

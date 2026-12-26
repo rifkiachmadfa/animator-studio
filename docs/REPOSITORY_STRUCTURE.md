@@ -7,6 +7,7 @@ animator-studio/
 │   ├── api/                    # Node API: auth, import, projects, render jobs
 │   └── render-worker/          # Isolated Playwright + FFmpeg worker
 ├── packages/
+│   ├── audio/                  # WAV reader and deterministic mixer (no DOM, no dependencies)
 │   ├── contracts/              # JSON Schemas, TS types, package validation
 │   ├── scene-runtime/           # DOM/SVG stage, frame evaluator, camera/depth
 │   ├── effects-pixi/            # Optional PixiJS effects adapter

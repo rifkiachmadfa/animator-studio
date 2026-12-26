@@ -126,6 +126,7 @@ Every reference must resolve:
 - Every JSON file outside `reports/` must be referenced by the manifest.
 - Every media file must be listed in `assets.json`, and every listed path must exist once.
 - An unused asset or character is a warning.
+- An `audio` asset whose `license` is absent or blank is warning `ASSET_LICENSE_MISSING`. The package stays valid.
 
 Uniqueness: asset, scene and character IDs per package; plane, element and cue IDs per scene; audio cue IDs per package.
 

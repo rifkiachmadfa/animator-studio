@@ -1,0 +1,21 @@
+# @cas/audio
+
+WAV reader, cue rules and the deterministic mixer of `docs/PACKAGE_SPEC.md` section 11. Decisions: ADR-004.
+
+No dependencies, no DOM, Web Audio, clocks or randomness. It does not play or encode audio; preview is phase A2 and AAC is Phase 3.
+
+```ts
+import { buildTimeline, createMixer, parseWav } from '@cas/audio';
+
+const mixer = createMixer(buildTimeline({ manifest, scenes }), (assetId) => parseWav(bytesOf(assetId)));
+for (const { start, left, right, clippedSamples } of mixer.chunks(48_000)) {
+  // Float64 samples in [-1, 1], in timeline order.
+}
+```
+
+`createMixer` checks every cue first and throws `MixError`; `parseWav` throws `WavError`.
+
+```bash
+pnpm --filter @cas/audio build
+pnpm --filter @cas/audio test
+```

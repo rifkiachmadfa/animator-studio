@@ -1,0 +1,1461 @@
+diff --git a/cas-first-horror/README.md b/cas-first-horror/README.md
+index a406eed..f7159e3 100644
+--- a/cas-first-horror/README.md
++++ b/cas-first-horror/README.md
+@@ -34,7 +34,7 @@ Expressions: `calm`, `wary`, `scared`, `terrified`.
+ 
+ ## Audio
+ 
+-All sounds are synthesised (48 kHz, 16-bit, mono): drone loop, lamp buzz, footsteps, door creak, heartbeat loop, whisper, sting. The whisper is a wordless noise effect, not recorded speech.
++All sounds are synthesised (48 kHz, 16-bit, mono): drone loop, lamp buzz, footsteps, door creak, heartbeat loop, whisper, sting. The whisper is a wordless noise effect, not recorded speech, and plays on the `sfx` bus (changed from `narration` in `packageVersion` 3; the mix is the same).
+ 
+ ## Licensing
+ 
+diff --git a/cas-first-horror/manifest.json b/cas-first-horror/manifest.json
+index c9c9aac..389cbf8 100644
+--- a/cas-first-horror/manifest.json
++++ b/cas-first-horror/manifest.json
+@@ -1,7 +1,7 @@
+ {
+   "schemaVersion": "1.0.0",
+   "packageId": "cas-first-horror",
+-  "packageVersion": 2,
++  "packageVersion": 3,
+   "title": "Kamar 307",
+   "language": "id",
+   "fps": 30,
+diff --git a/cas-first-horror/scenes/scene-003.json b/cas-first-horror/scenes/scene-003.json
+index 70aec68..fd0022a 100644
+--- a/cas-first-horror/scenes/scene-003.json
++++ b/cas-first-horror/scenes/scene-003.json
+@@ -642,7 +642,7 @@
+     {
+       "id": "s3-whisper",
+       "assetId": "whisper",
+-      "bus": "narration",
++      "bus": "sfx",
+       "startFrame": 100,
+       "durationFrames": 45,
+       "gainDb": 2
+diff --git a/docs/AUDIO_ENGINE.md b/docs/AUDIO_ENGINE.md
+index 67034cd..2a9727c 100644
+--- a/docs/AUDIO_ENGINE.md
++++ b/docs/AUDIO_ENGINE.md
+@@ -37,6 +37,12 @@ build/v<N> -> validator -> evaluate(frame) -> renderer
+ - **Tests:** unit per case with golden PCM; integration: mix of the sample twice and against stored values; regression: sample pictures unchanged.
+ - **Docs:** TEST_PLAN, PACKAGE_SPEC section 5 (warning), COMPATIBILITY changelog (new codes, `validatorVersion`), sample README.
+ 
++**Status:** implemented, awaiting owner approval. Choices made while implementing:
++- The validator applies the WAV, source-length, polyphony and cue-count rules, so `@cas/contracts` depends on `@cas/audio`; `@cas/audio` has no dependencies.
++- A source is decoded range by range. The encoded WAV bytes of each used source stay in memory; decoded audio and the mix do not. `SampleSource` allows a file-backed source later.
++- The mixer returns `Float64Array` stereo and, per range, the number of clipped sample frames.
++- A blank `license` counts as missing.
++
+ ### A2: Audio preview
+ - **Scope:** audio transport and audio clock (ADR-004 section 6).
+ - **Accept:** play, pause, resume, stop, seek and scene selection schedule the sample offset of the shown frame; position differs from the frame by at most one frame in the browser test; end of timeline plays the last frame's audio.
+diff --git a/docs/COMPATIBILITY.md b/docs/COMPATIBILITY.md
+index eaf683e..cb69634 100644
+--- a/docs/COMPATIBILITY.md
++++ b/docs/COMPATIBILITY.md
+@@ -29,3 +29,23 @@ A validator may become stricter to close a vulnerability without changing `schem
+ 
+ ## Stored packages and rendering
+ Imported packages are immutable. Each render records package hash, `schemaVersion`, `validatorVersion`, engine version and render profile. A runtime change that alters frames for an unchanged package requires a new engine version and a changelog note.
++
++## Validator changelog
++`validatorVersion` is exported as `VALIDATOR_VERSION` by `@cas/contracts`. Builds before it had no version number.
++
++### 0.2.0 (phase A1)
++No schema change. Audio rules that `PACKAGE_SPEC.md` 1.0 already required are now enforced, so a package that breaks them is **rejected where it was accepted before**. The repository sample passes.
++
++| Code | Severity | Meaning |
++|---|---|---|
++| `ASSET_WAV_INVALID` | error | Broken or inconsistent WAV structure |
++| `ASSET_WAV_FORMAT` | error | Not PCM 16 or 24 bit, 48 000 Hz, mono or stereo |
++| `LIMIT_AUDIO_SIZE` | error | Audio file over 120 MB |
++| `LIMIT_AUDIO_SOURCE` | error | Audio source over 10 minutes |
++| `TIMING_AUDIO_TRIM` | error | Trim starts at or after the end of the source |
++| `TIMING_AUDIO_SOURCE_SHORT` | error | Source too short for a cue without `loop` |
++| `LIMIT_AUDIO_POLYPHONY` | error | More than 16 cues sound at once |
++| `LIMIT_AUDIO_CUES` | error | More than 500 audio cues in the package |
++| `ASSET_LICENSE_MISSING` | warning | Audio asset without `license` |
++
++WAV files are checked for every asset of type `audio`, used or not. The file name plays no part.
+diff --git a/docs/PACKAGE_SPEC.md b/docs/PACKAGE_SPEC.md
+index 142959a..d51d2e0 100644
+--- a/docs/PACKAGE_SPEC.md
++++ b/docs/PACKAGE_SPEC.md
+@@ -126,6 +126,7 @@ Every reference must resolve:
+ - Every JSON file outside `reports/` must be referenced by the manifest.
+ - Every media file must be listed in `assets.json`, and every listed path must exist once.
+ - An unused asset or character is a warning.
++- An `audio` asset whose `license` is absent or blank is warning `ASSET_LICENSE_MISSING`. The package stays valid.
+ 
+ Uniqueness: asset, scene and character IDs per package; plane, element and cue IDs per scene; audio cue IDs per package.
+ 
+diff --git a/docs/REPOSITORY_STRUCTURE.md b/docs/REPOSITORY_STRUCTURE.md
+index 2d79918..f58cab8 100644
+--- a/docs/REPOSITORY_STRUCTURE.md
++++ b/docs/REPOSITORY_STRUCTURE.md
+@@ -7,6 +7,7 @@ animator-studio/
+ │   ├── api/                    # Node API: auth, import, projects, render jobs
+ │   └── render-worker/          # Isolated Playwright + FFmpeg worker
+ ├── packages/
++│   ├── audio/                  # WAV reader and deterministic mixer (no DOM, no dependencies)
+ │   ├── contracts/              # JSON Schemas, TS types, package validation
+ │   ├── scene-runtime/           # DOM/SVG stage, frame evaluator, camera/depth
+ │   ├── effects-pixi/            # Optional PixiJS effects adapter
+diff --git a/docs/TEST_PLAN.md b/docs/TEST_PLAN.md
+index 5b1357c..afa3e8a 100644
+--- a/docs/TEST_PLAN.md
++++ b/docs/TEST_PLAN.md
+@@ -77,8 +77,12 @@ C8–C13 are checked after expansion.
+ | A15 | Two inputs 0.5 and 0.25 | 0.75 (no automatic input scaling) |
+ | A16 | Encoded MP4 | T video frames; `0 <= extra audio samples < 1024` |
+ 
++A1 to A15 are automated in `packages/audio/tests/` (mixer and WAV reader) and, for the cases the validator reports, in `packages/contracts/tests/audio.test.ts`. A16 waits for the Phase 3 encoder.
++
++Clipped samples (A8) are counted as sample frames in which either channel was clipped.
++
+ ## Audio Engine decision cases
+-ADR-004 to 006. "Now" cases are automated in `packages/scene-runtime/tests/extension.test.ts`; the others are written with the named phase.
++ADR-004 to 006. "Now" and "A1" cases are automated; the others are written with the named phase.
+ 
+ | ID | Case | Expected | Automated |
+ |---|---|---|---|
+@@ -91,7 +95,7 @@ ADR-004 to 006. "Now" cases are automated in `packages/scene-runtime/tests/exten
+ | E7 | Extended loop with trim: samples before and after the old end | source index follows spec section 11 without a jump at the old end | A4 |
+ | E8 | Extension that exceeds 16 sounding cues or a duration limit | error; nothing written | A4 |
+ | P1 | Audio assets without `license` | package valid | now |
+-| P2 | Same package | one `ASSET_LICENSE_MISSING` warning per such asset; none for the sample | A1 |
++| P2 | Same package | one `ASSET_LICENSE_MISSING` warning per such asset; none for the sample | now (A1) |
+ | P3 | Export of a new version with audio lacking source or license | refused; nothing written; input unchanged | A4 |
+ | F1 | Voice-over input: PCM 16 and 24 bit, mono and stereo, extensible PCM; MP3, M4A, 44.1 kHz, 8 bit, 32-bit float | first group accepted unchanged; second rejected, nothing converted | A4 |
+ 
+diff --git a/packages/audio/README.md b/packages/audio/README.md
+new file mode 100644
+index 0000000..210c4f6
+--- /dev/null
++++ b/packages/audio/README.md
+@@ -0,0 +1,21 @@
++# @cas/audio
++
++WAV reader, cue rules and the deterministic mixer of `docs/PACKAGE_SPEC.md` section 11. Decisions: ADR-004.
++
++No dependencies, no DOM, Web Audio, clocks or randomness. It does not play or encode audio; preview is phase A2 and AAC is Phase 3.
++
++```ts
++import { buildTimeline, createMixer, parseWav } from '@cas/audio';
++
++const mixer = createMixer(buildTimeline({ manifest, scenes }), (assetId) => parseWav(bytesOf(assetId)));
++for (const { start, left, right, clippedSamples } of mixer.chunks(48_000)) {
++  // Float64 samples in [-1, 1], in timeline order.
++}
++```
++
++`createMixer` checks every cue first and throws `MixError`; `parseWav` throws `WavError`.
++
++```bash
++pnpm --filter @cas/audio build
++pnpm --filter @cas/audio test
++```
+diff --git a/packages/audio/package.json b/packages/audio/package.json
+new file mode 100644
+index 0000000..8e02b97
+--- /dev/null
++++ b/packages/audio/package.json
+@@ -0,0 +1,22 @@
++{
++  "name": "@cas/audio",
++  "version": "0.1.0",
++  "private": true,
++  "type": "module",
++  "exports": {
++    ".": {
++      "types": "./dist/index.d.ts",
++      "default": "./dist/index.js"
++    }
++  },
++  "scripts": {
++    "build": "tsc -p tsconfig.build.json",
++    "typecheck": "tsc -p tsconfig.build.json --noEmit && tsc -p tsconfig.json --noEmit",
++    "test": "vitest run"
++  },
++  "devDependencies": {
++    "@types/node": "22.20.8",
++    "typescript": "5.9.3",
++    "vitest": "3.2.7"
++  }
++}
+diff --git a/packages/audio/src/index.ts b/packages/audio/src/index.ts
+new file mode 100644
+index 0000000..1f5ca06
+--- /dev/null
++++ b/packages/audio/src/index.ts
+@@ -0,0 +1,4 @@
++export { parseWav, WavError, SAMPLE_RATE, MAX_WAV_BYTES, MAX_SOURCE_SAMPLES, type SampleSource, type WavSource, type WavErrorCode } from './wav.js';
++export { samplesPerFrame, checkCueSource, findPolyphonyExcess, MAX_SOUNDING_CUES, MAX_PACKAGE_CUES, type AudioCue, type SourceProblem } from './rules.js';
++export { buildTimeline, type AudioTimeline, type PlacedCue, type TimelineInput } from './timeline.js';
++export { createMixer, MixError, type Mixer, type MixChunk, type MixErrorCode } from './mixer.js';
+diff --git a/packages/audio/src/mixer.ts b/packages/audio/src/mixer.ts
+new file mode 100644
+index 0000000..a96cd8b
+--- /dev/null
++++ b/packages/audio/src/mixer.ts
+@@ -0,0 +1,160 @@
++/**
++ * Deterministic mixer (PACKAGE_SPEC section 11). Static gain only: no ducking, limiting
++ * or loudness normalization. Any split of the timeline into ranges gives the same samples.
++ */
++import { checkCueSource, findPolyphonyExcess, MAX_PACKAGE_CUES, samplesPerFrame, type AudioCue } from './rules.js';
++import type { AudioTimeline } from './timeline.js';
++import type { SampleSource } from './wav.js';
++
++export type MixErrorCode =
++  | 'TIMING_OUT_OF_RANGE' | 'TIMING_AUDIO_FADE' | 'TIMING_AUDIO_TRIM' | 'TIMING_AUDIO_SOURCE_SHORT'
++  | 'SCHEMA_AUDIO_CUE' | 'REF_ASSET_MISSING' | 'REF_DUPLICATE_ID'
++  | 'LIMIT_AUDIO_POLYPHONY' | 'LIMIT_AUDIO_CUES' | 'LIMIT_DURATION';
++
++export class MixError extends Error {
++  override readonly name = 'MixError';
++  constructor(readonly code: MixErrorCode, message: string, readonly cueId?: string) {
++    super(cueId === undefined ? message : `Cue "${cueId}": ${message}`);
++  }
++}
++
++export interface MixChunk {
++  /** Global index of the first sample. */
++  start: number;
++  left: Float64Array;
++  right: Float64Array;
++  /** Sample frames in this chunk where either channel was clipped. */
++  clippedSamples: number;
++}
++
++export interface Mixer {
++  readonly sampleRate: 48_000;
++  /** `T * spf`. */
++  readonly totalSamples: number;
++  /** Mixes `[start, start + count)`. */
++  mix(start: number, count: number): MixChunk;
++  /** The whole timeline in order, in chunks of at most `size` samples. */
++  chunks(size?: number): Generator<MixChunk, void, undefined>;
++}
++
++interface Voice {
++  source: SampleSource;
++  /** First global sample. */
++  begin: number;
++  /** Length in samples (`N`). */
++  length: number;
++  /** Trim in samples (`a`). */
++  trim: number;
++  loop: boolean;
++  gain: number;
++  fadeIn: number;
++  fadeOut: number;
++}
++
++const DEFAULT_CHUNK = 48_000;
++const isFrames = (value: number, min: number) => Number.isInteger(value) && value >= min;
++
++function prepare(cue: AudioCue, totalFrames: number, spf: number, source: (assetId: string) => SampleSource | undefined): Voice {
++  const fail = (code: MixErrorCode, message: string) => new MixError(code, message, cue.id);
++  const { startFrame, durationFrames, trimStartFrames = 0, fadeInFrames = 0, fadeOutFrames = 0, gainDb = 0 } = cue;
++  if (!isFrames(startFrame, 0) || !isFrames(durationFrames, 1) || !isFrames(trimStartFrames, 0) || !isFrames(fadeInFrames, 0) || !isFrames(fadeOutFrames, 0)) {
++    throw fail('SCHEMA_AUDIO_CUE', 'Frame values must be whole numbers in range');
++  }
++  if (!(gainDb >= -60 && gainDb <= 12)) throw fail('SCHEMA_AUDIO_CUE', 'gainDb must be from -60 to 12');
++  if (startFrame + durationFrames > totalFrames) throw fail('TIMING_OUT_OF_RANGE', 'Cue ends after the timeline');
++  if (fadeInFrames + fadeOutFrames > durationFrames) throw fail('TIMING_AUDIO_FADE', 'Fades are longer than the cue');
++  const found = source(cue.assetId);
++  if (!found) throw fail('REF_ASSET_MISSING', `No audio for asset "${cue.assetId}"`);
++  const problem = checkCueSource(cue, found.length, spf);
++  if (problem) throw fail(problem.code, problem.message);
++  return {
++    source: found,
++    begin: startFrame * spf,
++    length: durationFrames * spf,
++    trim: trimStartFrames * spf,
++    loop: cue.loop ?? false,
++    gain: 10 ** (gainDb / 20),
++    fadeIn: fadeInFrames * spf,
++    fadeOut: fadeOutFrames * spf,
++  };
++}
++
++/** `g(n)` of the specification. */
++function gainAt({ gain, fadeIn, fadeOut, length }: Voice, n: number): number {
++  const rise = n < fadeIn ? n / fadeIn : 1;
++  const fall = n >= length - fadeOut ? (length - 1 - n) / fadeOut : 1;
++  return gain * rise * fall;
++}
++
++/** Checks every cue before any sample is produced; throws MixError. */
++export function createMixer(timeline: AudioTimeline, source: (assetId: string) => SampleSource | undefined): Mixer {
++  const spf = samplesPerFrame(timeline.fps);
++  const { totalFrames } = timeline;
++  if (!isFrames(totalFrames, 1) || totalFrames > 600 * timeline.fps) throw new MixError('LIMIT_DURATION', 'Timeline must be 1 frame to 10 minutes');
++  if (timeline.cues.length > MAX_PACKAGE_CUES) throw new MixError('LIMIT_AUDIO_CUES', `More than ${MAX_PACKAGE_CUES} audio cues`);
++
++  // Summation order is part of the contract: ascending id, by code unit, independent of locale.
++  const cues = timeline.cues.map((c) => c.cue).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
++  cues.forEach((cue, i) => {
++    if (cues[i - 1]?.id === cue.id) throw new MixError('REF_DUPLICATE_ID', 'Duplicate audio cue id', cue.id);
++  });
++  const voices = cues.map((cue) => prepare(cue, totalFrames, spf, source));
++  const excess = findPolyphonyExcess(cues);
++  if (excess >= 0) throw new MixError('LIMIT_AUDIO_POLYPHONY', 'More than 16 cues sound at once', cues[excess]!.id);
++
++  const totalSamples = totalFrames * spf;
++
++  function mix(start: number, count: number): MixChunk {
++    if (!Number.isInteger(start) || !Number.isInteger(count) || start < 0 || count < 0 || start + count > totalSamples) {
++      throw new RangeError(`Range of ${count} samples at ${start} is outside a mix of ${totalSamples}`);
++    }
++    const left = new Float64Array(count);
++    const right = new Float64Array(count);
++    const scratchLeft = new Float64Array(count);
++    const scratchRight = new Float64Array(count);
++
++    for (const voice of voices) {
++      const from = Math.max(start, voice.begin);
++      const to = Math.min(start + count, voice.begin + voice.length);
++      const region = voice.source.length - voice.trim;
++      let at = from;
++      while (at < to) {
++        const n = at - voice.begin;
++        const index = voice.trim + (voice.loop ? n % region : n);
++        // Past the end of a source without loop there is only padding, which adds nothing.
++        const run = Math.min(to - at, voice.source.length - index);
++        if (run <= 0) break;
++        voice.source.read(index, run, scratchLeft, scratchRight, 0);
++        const out = at - start;
++        for (let i = 0; i < run; i++) {
++          const g = gainAt(voice, n + i);
++          left[out + i]! += scratchLeft[i]! * g;
++          right[out + i]! += scratchRight[i]! * g;
++        }
++        at += run;
++      }
++    }
++
++    let clippedSamples = 0;
++    for (let i = 0; i < count; i++) {
++      const l = left[i]!;
++      const r = right[i]!;
++      if (l > 1 || l < -1 || r > 1 || r < -1) {
++        clippedSamples++;
++        left[i] = Math.max(-1, Math.min(1, l));
++        right[i] = Math.max(-1, Math.min(1, r));
++      }
++    }
++    return { start, left, right, clippedSamples };
++  }
++
++  return Object.freeze({
++    sampleRate: 48_000,
++    totalSamples,
++    mix,
++    *chunks(size = DEFAULT_CHUNK) {
++      if (!isFrames(size, 1)) throw new RangeError('Chunk size must be a positive integer');
++      for (let start = 0; start < totalSamples; start += size) yield mix(start, Math.min(size, totalSamples - start));
++    },
++  });
++}
+diff --git a/packages/audio/src/rules.ts b/packages/audio/src/rules.ts
+new file mode 100644
+index 0000000..bef04a3
+--- /dev/null
++++ b/packages/audio/src/rules.ts
+@@ -0,0 +1,59 @@
++/** Cue rules of PACKAGE_SPEC sections 11 and 15, shared by the validator and the mixer. */
++import { SAMPLE_RATE } from './wav.js';
++
++export const MAX_SOUNDING_CUES = 16;
++export const MAX_PACKAGE_CUES = 500;
++
++/** Structural subset of a package audio cue. */
++export interface AudioCue {
++  id: string;
++  assetId: string;
++  startFrame: number;
++  durationFrames: number;
++  trimStartFrames?: number;
++  gainDb?: number;
++  fadeInFrames?: number;
++  fadeOutFrames?: number;
++  loop?: boolean;
++}
++
++/** Samples per frame. */
++export function samplesPerFrame(fps: number): number {
++  if (fps !== 24 && fps !== 25 && fps !== 30 && fps !== 60) throw new RangeError(`Unsupported fps ${fps}`);
++  return SAMPLE_RATE / fps;
++}
++
++export interface SourceProblem {
++  code: 'TIMING_AUDIO_TRIM' | 'TIMING_AUDIO_SOURCE_SHORT';
++  message: string;
++}
++
++/** Whether a source of `length` samples is long enough for the cue. */
++export function checkCueSource(cue: AudioCue, length: number, spf: number): SourceProblem | undefined {
++  const a = (cue.trimStartFrames ?? 0) * spf;
++  if (a >= length) return { code: 'TIMING_AUDIO_TRIM', message: `Trim starts at sample ${a}; the source has ${length}` };
++  if (cue.loop) return undefined;
++  // Only the last partial frame of the source may be padded with zeros.
++  if (a + cue.durationFrames * spf > Math.ceil(length / spf) * spf) {
++    return { code: 'TIMING_AUDIO_SOURCE_SHORT', message: 'Source is too short for a cue without loop' };
++  }
++  return undefined;
++}
++
++/**
++ * Index of the first interval (by start) that makes more than 16 sound at once, or -1.
++ * Intervals are half-open, so touching intervals do not overlap.
++ */
++export function findPolyphonyExcess(intervals: readonly { startFrame: number; durationFrames: number }[]): number {
++  const events = intervals.flatMap((c, index) => [
++    { frame: c.startFrame, delta: 1, index },
++    { frame: c.startFrame + c.durationFrames, delta: -1, index },
++  ]);
++  events.sort((a, b) => a.frame - b.frame || a.delta - b.delta || a.index - b.index);
++  let sounding = 0;
++  for (const event of events) {
++    sounding += event.delta;
++    if (sounding > MAX_SOUNDING_CUES) return event.index;
++  }
++  return -1;
++}
+diff --git a/packages/audio/src/timeline.ts b/packages/audio/src/timeline.ts
+new file mode 100644
+index 0000000..2dd0cc8
+--- /dev/null
++++ b/packages/audio/src/timeline.ts
+@@ -0,0 +1,31 @@
++/** Places all cues of a package on the global timeline (PACKAGE_SPEC sections 3 and 11). */
++import type { AudioCue } from './rules.js';
++
++export interface TimelineInput {
++  manifest: { fps: number; audio?: readonly AudioCue[] };
++  /** In manifest order. */
++  scenes: readonly { durationFrames: number; audio: readonly AudioCue[] }[];
++}
++
++export interface PlacedCue {
++  /** A copy of the cue with `startFrame` on the global timeline. */
++  cue: AudioCue;
++  /** Where it was declared: `scene` is null for manifest cues. */
++  origin: { scene: number | null; index: number };
++}
++
++export interface AudioTimeline {
++  fps: number;
++  totalFrames: number;
++  cues: PlacedCue[];
++}
++
++export function buildTimeline({ manifest, scenes }: TimelineInput): AudioTimeline {
++  const cues: PlacedCue[] = (manifest.audio ?? []).map((cue, index) => ({ cue: { ...cue }, origin: { scene: null, index } }));
++  let offset = 0;
++  scenes.forEach((scene, s) => {
++    scene.audio.forEach((cue, index) => cues.push({ cue: { ...cue, startFrame: offset + cue.startFrame }, origin: { scene: s, index } }));
++    offset += scene.durationFrames;
++  });
++  return { fps: manifest.fps, totalFrames: offset, cues };
++}
+diff --git a/packages/audio/src/wav.ts b/packages/audio/src/wav.ts
+new file mode 100644
+index 0000000..70c8375
+--- /dev/null
++++ b/packages/audio/src/wav.ts
+@@ -0,0 +1,135 @@
++/** WAV reader for the source format of PACKAGE_SPEC section 11. */
++
++export const SAMPLE_RATE = 48_000;
++/** PACKAGE_SPEC section 15: 120 MB and 10 minutes. */
++export const MAX_WAV_BYTES = 120 * 1_048_576;
++export const MAX_SOURCE_SAMPLES = 600 * SAMPLE_RATE;
++
++export type WavErrorCode =
++  /** Broken or inconsistent file structure. */
++  | 'ASSET_WAV_INVALID'
++  /** A well formed WAV in a format the specification does not allow. */
++  | 'ASSET_WAV_FORMAT'
++  | 'LIMIT_AUDIO_SIZE'
++  | 'LIMIT_AUDIO_SOURCE';
++
++export class WavError extends Error {
++  override readonly name = 'WavError';
++  constructor(readonly code: WavErrorCode, message: string) {
++    super(message);
++  }
++}
++
++/**
++ * Random access to one audio source. "Sample" means one sample frame at 48 kHz.
++ * Synchronous so that a later file-backed source can implement it with positioned reads.
++ */
++export interface SampleSource {
++  /** `L` in the specification. */
++  readonly length: number;
++  /** Writes `count` normalized samples from `start` to both channels at `offset`. */
++  read(start: number, count: number, left: Float64Array, right: Float64Array, offset: number): void;
++}
++
++export interface WavSource extends SampleSource {
++  readonly channels: 1 | 2;
++  readonly bitsPerSample: 16 | 24;
++}
++
++const PCM = 1;
++const EXTENSIBLE = 0xfffe;
++/** KSDATAFORMAT_SUBTYPE_PCM, without the two leading format-tag bytes. */
++const PCM_GUID_TAIL = [0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113];
++
++const invalid = (message: string) => new WavError('ASSET_WAV_INVALID', message);
++const format = (message: string) => new WavError('ASSET_WAV_FORMAT', message);
++
++/**
++ * Parses a WAV file. Samples are decoded only when read, so the decoded audio of a long file
++ * is never held in memory. The bytes are not copied; the caller must not change them.
++ */
++export function parseWav(bytes: Uint8Array): WavSource {
++  if (bytes.byteLength > MAX_WAV_BYTES) throw new WavError('LIMIT_AUDIO_SIZE', 'Audio file is larger than 120 MB');
++  if (bytes.byteLength < 12) throw invalid('File is too short for a RIFF header');
++  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
++  const tag = (at: number) => String.fromCharCode(bytes[at]!, bytes[at + 1]!, bytes[at + 2]!, bytes[at + 3]!);
++  if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') throw invalid('Not a RIFF WAVE file');
++  if (view.getUint32(4, true) !== bytes.byteLength - 8) throw invalid('RIFF size does not match the file size');
++
++  let fmt: { channels: 1 | 2; bitsPerSample: 16 | 24 } | undefined;
++  let data: { at: number; size: number } | undefined;
++  let at = 12;
++  while (at < bytes.byteLength) {
++    if (bytes.byteLength - at < 8) throw invalid('Truncated chunk header');
++    const id = tag(at);
++    const size = view.getUint32(at + 4, true);
++    const body = at + 8;
++    // Chunks are word aligned: an odd size is followed by one pad byte.
++    const next = body + size + (size % 2);
++    if (next > bytes.byteLength) throw invalid('Chunk runs past the end of the file');
++    if (id === 'fmt ') {
++      if (fmt) throw invalid('More than one fmt chunk');
++      fmt = readFormat(view, body, size);
++    } else if (id === 'data') {
++      if (data) throw invalid('More than one data chunk');
++      if (!fmt) throw invalid('data chunk before fmt chunk');
++      data = { at: body, size };
++    }
++    at = next;
++  }
++  if (!fmt) throw invalid('Missing fmt chunk');
++  if (!data) throw invalid('Missing data chunk');
++
++  const { channels, bitsPerSample } = fmt;
++  const blockAlign = channels * (bitsPerSample / 8);
++  if (data.size % blockAlign !== 0) throw invalid('data size is not a whole number of sample frames');
++  const length = data.size / blockAlign;
++  if (length > MAX_SOURCE_SAMPLES) throw new WavError('LIMIT_AUDIO_SOURCE', 'Audio is longer than 10 minutes');
++
++  const pcm = bytes.subarray(data.at, data.at + data.size);
++  const right = channels === 2 ? bitsPerSample / 8 : 0;
++  const sample: (p: number) => number = bitsPerSample === 16
++    ? (p) => (((pcm[p]! | (pcm[p + 1]! << 8)) << 16) >> 16) / 32_768
++    : (p) => (((pcm[p]! | (pcm[p + 1]! << 8) | (pcm[p + 2]! << 16)) << 8) >> 8) / 8_388_608;
++
++  return Object.freeze({
++    channels,
++    bitsPerSample,
++    length,
++    read(start: number, count: number, outLeft: Float64Array, outRight: Float64Array, offset: number): void {
++      if (!Number.isInteger(start) || !Number.isInteger(count) || start < 0 || count < 0 || start + count > length) {
++        throw new RangeError(`Read of ${count} samples at ${start} is outside a source of ${length}`);
++      }
++      for (let i = 0, p = start * blockAlign; i < count; i++, p += blockAlign) {
++        outLeft[offset + i] = sample(p);
++        outRight[offset + i] = sample(p + right);
++      }
++    },
++  });
++}
++
++function readFormat(view: DataView, at: number, size: number): { channels: 1 | 2; bitsPerSample: 16 | 24 } {
++  if (size < 16) throw invalid('fmt chunk is too short');
++  const formatTag = view.getUint16(at, true);
++  const channels = view.getUint16(at + 2, true);
++  const sampleRate = view.getUint32(at + 4, true);
++  const byteRate = view.getUint32(at + 8, true);
++  const blockAlign = view.getUint16(at + 12, true);
++  const bitsPerSample = view.getUint16(at + 14, true);
++  // cbSize, when present, must describe exactly the rest of the chunk.
++  if (size !== 16 && (size < 18 || view.getUint16(at + 16, true) !== size - 18)) throw invalid('fmt extension size is inconsistent');
++
++  if (formatTag === EXTENSIBLE) {
++    if (size !== 40) throw invalid('Extensible fmt chunk must be 40 bytes');
++    const pcm = view.getUint16(at + 24, true) === PCM && PCM_GUID_TAIL.every((b, i) => view.getUint8(at + 26 + i) === b);
++    if (!pcm) throw format('Extensible subformat is not PCM integer');
++    if (view.getUint16(at + 18, true) !== bitsPerSample) throw format('Valid bits must equal the container bits');
++  } else if (formatTag !== PCM) {
++    throw format(`Format tag ${formatTag} is not PCM integer`);
++  }
++  if (channels !== 1 && channels !== 2) throw format(`${channels} channels; only mono and stereo are allowed`);
++  if (sampleRate !== SAMPLE_RATE) throw format(`Sample rate ${sampleRate}; only 48000 Hz is allowed`);
++  if (bitsPerSample !== 16 && bitsPerSample !== 24) throw format(`${bitsPerSample} bits; only 16 and 24 are allowed`);
++  if (blockAlign !== channels * (bitsPerSample / 8) || byteRate !== sampleRate * blockAlign) throw invalid('Block align or byte rate is inconsistent');
++  return { channels, bitsPerSample };
++}
+diff --git a/packages/audio/tests/helpers.ts b/packages/audio/tests/helpers.ts
+new file mode 100644
+index 0000000..bf04924
+--- /dev/null
++++ b/packages/audio/tests/helpers.ts
+@@ -0,0 +1,79 @@
++/** Synthetic WAV files and cues for the audio tests. Not part of the package. */
++import type { AudioCue } from '../src/index.js';
++import { createMixer, parseWav, type AudioTimeline, type Mixer, type SampleSource } from '../src/index.js';
++
++export interface WavOptions {
++  channels?: number;
++  bits?: number;
++  rate?: number;
++  extensible?: boolean;
++  formatTag?: number;
++}
++
++export const chunk = (id: string, body: Uint8Array, size = body.length): Uint8Array => {
++  const out = new Uint8Array(8 + body.length + (body.length % 2));
++  out.set(new TextEncoder().encode(id));
++  new DataView(out.buffer).setUint32(4, size, true);
++  out.set(body, 8);
++  return out;
++};
++
++export function riff(...chunks: Uint8Array[]): Uint8Array {
++  const out = new Uint8Array(12 + chunks.reduce((n, c) => n + c.length, 0));
++  out.set(new TextEncoder().encode('RIFF'));
++  new DataView(out.buffer).setUint32(4, out.length - 8, true);
++  out.set(new TextEncoder().encode('WAVE'), 8);
++  chunks.reduce((at, c) => (out.set(c, at), at + c.length), 12);
++  return out;
++}
++
++export function fmtBody({ channels = 1, bits = 16, rate = 48_000, extensible = false, formatTag = 1 }: WavOptions = {}): Uint8Array {
++  const body = new Uint8Array(extensible ? 40 : 16);
++  const view = new DataView(body.buffer);
++  const align = channels * (bits / 8);
++  view.setUint16(0, extensible ? 0xfffe : formatTag, true);
++  view.setUint16(2, channels, true);
++  view.setUint32(4, rate, true);
++  view.setUint32(8, rate * align, true);
++  view.setUint16(12, align, true);
++  view.setUint16(14, bits, true);
++  if (extensible) {
++    view.setUint16(16, 22, true);
++    view.setUint16(18, bits, true);
++    body.set([formatTag, 0, 0, 0, 0, 0, 16, 0, 128, 0, 0, 170, 0, 56, 155, 113], 24);
++  }
++  return body;
++}
++
++/** `values` are integer PCM values, interleaved when stereo. */
++export function wav(values: ArrayLike<number>, options: WavOptions = {}): Uint8Array {
++  const width = (options.bits ?? 16) / 8;
++  const data = new Uint8Array(values.length * width);
++  for (let i = 0; i < values.length; i++) {
++    for (let b = 0; b < width; b++) data[i * width + b] = (values[i]! >> (8 * b)) & 0xff;
++  }
++  return riff(chunk('fmt ', fmtBody(options)), chunk('data', data));
++}
++
++/** A source whose samples are a function of the index, so that reads show which index was used. */
++export function source(length: number, value: (i: number) => number = () => 1): SampleSource {
++  return {
++    length,
++    read(start, count, left, right, offset) {
++      if (start < 0 || start + count > length) throw new RangeError('out of source');
++      for (let i = 0; i < count; i++) left[offset + i] = right[offset + i] = value(start + i);
++    },
++  };
++}
++
++export const cue = (id: string, extra: Partial<AudioCue> = {}): AudioCue => ({ id, assetId: id, startFrame: 0, durationFrames: 10, ...extra });
++
++export function mixer(cues: AudioCue[], sources: Record<string, SampleSource | Uint8Array>, totalFrames = 30, fps = 30): Mixer {
++  const timeline: AudioTimeline = { fps, totalFrames, cues: cues.map((c, index) => ({ cue: c, origin: { scene: null, index } })) };
++  return createMixer(timeline, (id) => {
++    const found = sources[id];
++    return found instanceof Uint8Array ? parseWav(found) : found;
++  });
++}
++
++export const all = (m: Mixer) => m.mix(0, m.totalSamples);
+diff --git a/packages/audio/tests/mixer.test.ts b/packages/audio/tests/mixer.test.ts
+new file mode 100644
+index 0000000..e7bf6af
+--- /dev/null
++++ b/packages/audio/tests/mixer.test.ts
+@@ -0,0 +1,201 @@
++/** TEST_PLAN audio cases A1-A15 (A16 needs the Phase 3 encoder). 30 fps, spf 1600. */
++import { describe, expect, it } from 'vitest';
++import { buildTimeline, createMixer, MixError, type AudioCue, type MixErrorCode } from '../src/index.js';
++import { all, cue, mixer, source, wav } from './helpers.js';
++
++const code = (run: () => unknown): MixErrorCode | 'ok' => {
++  try {
++    run();
++    return 'ok';
++  } catch (e) {
++    if (e instanceof MixError) return e.code;
++    throw e;
++  }
++};
++
++describe('timeline', () => {
++  it.each([[30, 360, 576_000], [24, 241, 482_000], [60, 601, 480_800], [25, 100, 192_000]])('A1: at %i fps, %i frames give %i samples', (fps, frames, samples) => {
++    expect(mixer([], {}, frames, fps).totalSamples).toBe(samples);
++  });
++  it('places scene cues after the earlier scenes and manifest cues globally', () => {
++    const timeline = buildTimeline({
++      manifest: { fps: 30, audio: [cue('bed', { startFrame: 5 })] },
++      scenes: [{ durationFrames: 100, audio: [cue('a', { startFrame: 1 })] }, { durationFrames: 50, audio: [cue('b', { startFrame: 2 })] }],
++    });
++    expect(timeline.totalFrames).toBe(150);
++    expect(timeline.cues.map((c) => [c.cue.id, c.cue.startFrame, c.origin.scene])).toEqual([['bed', 5, null], ['a', 1, 0], ['b', 102, 1]]);
++  });
++  it('is silent without cues and outside a cue', () => {
++    const { left } = all(mixer([cue('a', { startFrame: 1, durationFrames: 1 })], { a: source(1600) }, 3));
++    expect([left[1599], left[1600], left[3199], left[3200]]).toEqual([0, 1, 1, 0]);
++  });
++});
++
++describe('trim and loop', () => {
++  it('A2: repeats from the trim point to the end of the file', () => {
++    const { left } = all(mixer([cue('a', { trimStartFrames: 2, loop: true })], { a: source(10_000, (i) => i / 16_384) }));
++    expect([0, 6799, 6800, 13_599, 13_600].map((n) => left[n]! * 16_384)).toEqual([3200, 9999, 3200, 9999, 3200]);
++  });
++  it('A3, A4: rejects a source that is too short', () => {
++    const run = (extra: Partial<AudioCue>) => code(() => mixer([cue('a', { durationFrames: 30, ...extra })], { a: source(48_000) }));
++    expect(run({})).toBe('ok');
++    expect(run({ trimStartFrames: 1 })).toBe('TIMING_AUDIO_SOURCE_SHORT');
++    expect(run({ trimStartFrames: 30, loop: true })).toBe('TIMING_AUDIO_TRIM');
++    expect(run({ trimStartFrames: 29, loop: true })).toBe('ok');
++  });
++  it('A13: pads only the last partial frame with zeros', () => {
++    const { left } = all(mixer([cue('a', { durationFrames: 63 })], { a: source(100_001) }, 70));
++    expect(left.subarray(0, 100_001).every((v) => v === 1)).toBe(true);
++    const padding = left.subarray(100_001, 63 * 1600);
++    expect(padding.length).toBe(799);
++    expect(padding.every((v) => v === 0)).toBe(true);
++    expect(code(() => mixer([cue('a', { durationFrames: 64 })], { a: source(100_001) }, 70))).toBe('TIMING_AUDIO_SOURCE_SHORT');
++  });
++});
++
++describe('gain and fades', () => {
++  it('A5: 3 frame fades on a constant signal', () => {
++    const { left } = all(mixer([cue('a', { fadeInFrames: 3, fadeOutFrames: 3 })], { a: source(16_000) }, 10));
++    expect(left[0]).toBe(0);
++    expect(left[2400]).toBe(0.5);
++    expect(left[4799]).toBeCloseTo(0.999792, 6);
++    expect(left[4800]).toBe(1);
++    expect(left[16_000 - 4800]).toBe(4799 / 4800);
++    expect(left[15_999]).toBe(0);
++  });
++  it('A5: fades count from the cue, not from the source or the loop', () => {
++    const { left } = all(mixer([cue('a', { startFrame: 2, trimStartFrames: 1, loop: true, fadeInFrames: 3 })], { a: source(2000) }));
++    expect([left[3200], left[3200 + 2400], left[3200 + 4800]]).toEqual([0, 0.5, 1]);
++  });
++  it('A6: rejects fades longer than the cue', () => {
++    expect(code(() => mixer([cue('a', { fadeInFrames: 6, fadeOutFrames: 5 })], { a: source(16_000) }))).toBe('TIMING_AUDIO_FADE');
++    expect(code(() => mixer([cue('a', { fadeInFrames: 5, fadeOutFrames: 5 })], { a: source(16_000) }))).toBe('ok');
++  });
++  it.each([[-6, 0.501187], [12, 3.981072], [0, 1]])('A7: %i dB is a gain of %f', (gainDb, gain) => {
++    // A quarter-scale source stays below clipping even at +12 dB.
++    const { left } = all(mixer([cue('a', { gainDb })], { a: source(16_000, () => 0.125) }));
++    expect(left[0]! / 0.125).toBeCloseTo(gain, 6);
++  });
++});
++
++describe('summing', () => {
++  it('A8: clips the sum and counts clipped sample frames', () => {
++    const cues = [cue('a', { durationFrames: 30 }), cue('b', { startFrame: 15, durationFrames: 30 })];
++    const sources = { a: source(48_000, () => 0.75), b: source(48_000, () => 0.75) };
++    const out = all(mixer(cues, sources, 45));
++    expect([out.left[0], out.left[24_000], out.right[47_999], out.left[48_000]]).toEqual([0.75, 1, 1, 0.75]);
++    expect(out.clippedSamples).toBe(24_000);
++  });
++  it('clips negative sums and a single channel; a sum of exactly 1 is not clipped', () => {
++    const stereo = wav(Array.from({ length: 3200 }, (_, i) => (i % 2 ? 100 : -24_576)), { channels: 2 });
++    const out = all(mixer([cue('a', { durationFrames: 1 }), cue('b', { durationFrames: 1 })], { a: stereo, b: stereo }, 1));
++    expect([out.left[0], out.right[0], out.clippedSamples]).toEqual([-1, 200 / 32_768, 1600]);
++    const exact = all(mixer([cue('a'), cue('b')], { a: source(16_000, () => 0.5), b: source(16_000, () => 0.5) }, 10));
++    expect([exact.left[0], exact.clippedSamples]).toEqual([1, 0]);
++  });
++  it('A15: does not scale by the number of inputs', () => {
++    expect(all(mixer([cue('a'), cue('b')], { a: source(16_000, () => 0.5), b: source(16_000, () => 0.25) })).left[0]).toBe(0.75);
++  });
++  it('A14: a mono WAV reaches both channels', () => {
++    const out = all(mixer([cue('a', { durationFrames: 1 })], { a: wav(Array.from({ length: 1600 }, (_, i) => i - 800)) }, 1));
++    expect(out.right).toEqual(out.left);
++  });
++  it('sums in ascending id order, whatever the declaration order', () => {
++    // (0.1 + 0.2) + 0.3 and (0.3 + 0.2) + 0.1 differ in 64-bit floating point.
++    const sources = { a: source(16_000, () => 0.1), b: source(16_000, () => 0.2), c: source(16_000, () => 0.3) };
++    const expected = 0.1 + 0.2 + 0.3;
++    expect(expected).not.toBe(0.3 + 0.2 + 0.1);
++    for (const order of [['a', 'b', 'c'], ['c', 'b', 'a'], ['b', 'c', 'a']]) {
++      expect(all(mixer(order.map((id) => cue(id)), sources)).left[0]).toBe(expected);
++    }
++  });
++});
++
++describe('limits and invalid input', () => {
++  const many = (n: number, extra: (i: number) => Partial<AudioCue> = () => ({})) =>
++    Array.from({ length: n }, (_, i) => cue(`c${i}`, { assetId: 'a', durationFrames: 1, ...extra(i) }));
++  const a = { a: source(48_000, () => 0.01) };
++
++  it('A9: 16 sounding cues are valid, 17 are not', () => {
++    expect(code(() => mixer(many(16), a))).toBe('ok');
++    expect(code(() => mixer(many(17), a))).toBe('LIMIT_AUDIO_POLYPHONY');
++    expect(code(() => mixer([...many(16), cue('next', { assetId: 'a', startFrame: 1, durationFrames: 1 })], a))).toBe('ok');
++  });
++  it('limits a timeline to 500 cues', () => {
++    expect(code(() => mixer(many(500, (i) => ({ startFrame: i })), a, 500))).toBe('ok');
++    expect(code(() => mixer(many(501, (i) => ({ startFrame: i })), a, 501))).toBe('LIMIT_AUDIO_CUES');
++  });
++  it('A10: a cue may end at the end of the timeline but not after it', () => {
++    expect(code(() => mixer([cue('a', { startFrame: 20 })], { a: source(16_000) }, 30))).toBe('ok');
++    expect(code(() => mixer([cue('a', { startFrame: 21 })], { a: source(16_000) }, 30))).toBe('TIMING_OUT_OF_RANGE');
++  });
++  it('A11: 18 000 frames are valid, 18 001 are not', () => {
++    expect(mixer([], {}, 18_000).totalSamples).toBe(28_800_000);
++    expect(code(() => mixer([], {}, 18_001))).toBe('LIMIT_DURATION');
++  });
++  it.each<[string, Partial<AudioCue>]>([
++    ['fractional start', { startFrame: 0.5 }], ['negative start', { startFrame: -1 }], ['zero duration', { durationFrames: 0 }],
++    ['negative trim', { trimStartFrames: -1 }], ['fractional fade', { fadeInFrames: 1.5 }],
++    ['gain over 12', { gainDb: 12.1 }], ['gain under -60', { gainDb: -61 }], ['NaN gain', { gainDb: Number.NaN }],
++  ])('rejects %s', (_name, extra) => {
++    expect(code(() => mixer([cue('a', extra)], { a: source(48_000) }))).toBe('SCHEMA_AUDIO_CUE');
++  });
++  it('rejects unknown assets and duplicate ids, and names the cue', () => {
++    expect(() => mixer([cue('ghost')], {})).toThrow(/ghost/);
++    expect(code(() => mixer([cue('a'), cue('a')], { a: source(16_000) }))).toBe('REF_DUPLICATE_ID');
++  });
++  it('rejects ranges and chunk sizes outside the mix', () => {
++    const m = mixer([], {}, 1);
++    for (const [start, count] of [[-1, 1], [0, 1601], [1600, 1], [0.5, 1]] as const) expect(() => m.mix(start, count)).toThrow(RangeError);
++    expect(() => m.chunks(0).next()).toThrow(RangeError);
++    expect(m.mix(1600, 0).left.length).toBe(0);
++  });
++  it('rejects an unsupported fps', () => {
++    expect(() => createMixer({ fps: 29.97, totalFrames: 1, cues: [] }, () => undefined)).toThrow(RangeError);
++  });
++});
++
++describe('chunked processing', () => {
++  const sources = {
++    a: source(10_000, (i) => Math.sin(i / 7) * 0.8),
++    b: source(3_001, (i) => ((i % 97) - 48) / 61),
++    c: source(48_000, (i) => (i % 2 ? 0.3 : -0.3)),
++  };
++  const build = () => mixer([
++    cue('c', { startFrame: 3, durationFrames: 12, gainDb: 6, fadeOutFrames: 4 }),
++    cue('a', { startFrame: 1, durationFrames: 25, trimStartFrames: 2, loop: true, fadeInFrames: 7, gainDb: -3 }),
++    cue('b', { durationFrames: 2, gainDb: 1.5 }),
++  ], sources);
++
++  it.each([1, 7, 1599, 1600, 1601, 4096, 30_000, 48_000, 100_000])('chunks of %i give the samples of one pass', (size) => {
++    const whole = all(build());
++    const left = new Float64Array(whole.left.length);
++    const right = new Float64Array(whole.left.length);
++    let clipped = 0;
++    let at = 0;
++    for (const part of build().chunks(size)) {
++      expect(part.start).toBe(at);
++      expect(part.left.length).toBeLessThanOrEqual(size);
++      left.set(part.left, at);
++      right.set(part.right, at);
++      clipped += part.clippedSamples;
++      at += part.left.length;
++    }
++    expect(at).toBe(whole.left.length);
++    expect(Buffer.from(left.buffer).equals(Buffer.from(whole.left.buffer))).toBe(true);
++    expect(Buffer.from(right.buffer).equals(Buffer.from(whole.right.buffer))).toBe(true);
++    expect(clipped).toBe(whole.clippedSamples);
++    expect(clipped).toBeGreaterThan(0);
++  });
++  it('gives the same samples when ranges are asked in any order', () => {
++    const whole = all(build());
++    const m = build();
++    for (const start of [40_000, 0, 15_999, 4801, 47_000]) expect(m.mix(start, 1000).left).toEqual(whole.left.subarray(start, start + 1000));
++  });
++  it('reads each source only for the requested range', () => {
++    let read = 0;
++    const counted = { length: 28_800_000, read: (_s: number, count: number) => void (read += count) };
++    mixer([cue('a', { durationFrames: 18_000 })], { a: counted }, 18_000).mix(1_000_000, 4096);
++    expect(read).toBe(4096);
++  });
++});
+diff --git a/packages/audio/tests/sample.test.ts b/packages/audio/tests/sample.test.ts
+new file mode 100644
+index 0000000..e244902
+--- /dev/null
++++ b/packages/audio/tests/sample.test.ts
+@@ -0,0 +1,88 @@
++/** Integration: the repository sample, mixed twice and compared with an independent formula and stored values. */
++import { createHash } from 'node:crypto';
++import { readFileSync } from 'node:fs';
++import { describe, expect, it } from 'vitest';
++import { buildTimeline, createMixer, parseWav, type Mixer } from '../src/index.js';
++
++const ROOT = new URL('../../../cas-first-horror/', import.meta.url);
++const file = (path: string) => new Uint8Array(readFileSync(new URL(path, ROOT)));
++const json = (path: string) => JSON.parse(new TextDecoder().decode(file(path)));
++
++const manifest = json('manifest.json');
++const scenes = manifest.scenes.map((s: { path: string }) => json(s.path));
++const assets = new Map<string, string>(json('assets.json').assets.map((a: { id: string; path: string }) => [a.id, a.path]));
++const load = (id: string) => parseWav(file(assets.get(id)!));
++const timeline = buildTimeline({ manifest, scenes });
++
++function collect(mixer: Mixer, size: number) {
++  const out = { left: new Float64Array(mixer.totalSamples), right: new Float64Array(mixer.totalSamples), clipped: 0 };
++  for (const part of mixer.chunks(size)) {
++    out.left.set(part.left, part.start);
++    out.right.set(part.right, part.start);
++    out.clipped += part.clippedSamples;
++  }
++  return out;
++}
++
++/** PACKAGE_SPEC section 11 written per sample, sharing no code with the mixer. */
++function reference(): Float64Array {
++  const cues = timeline.cues.map((c) => c.cue).sort((a, b) => (a.id < b.id ? -1 : 1));
++  const inputs = cues.map((cue) => {
++    const s = load(cue.assetId);
++    const pcm = new Float64Array(s.length);
++    s.read(0, s.length, pcm, new Float64Array(s.length), 0);
++    return { cue, pcm };
++  });
++  const out = new Float64Array(450 * 1600);
++  for (let t = 0; t < out.length; t++) {
++    let sum = 0;
++    for (const { cue, pcm } of inputs) {
++      const n = t - cue.startFrame * 1600;
++      const N = cue.durationFrames * 1600;
++      if (n < 0 || n >= N) continue;
++      const a = (cue.trimStartFrames ?? 0) * 1600;
++      const Ni = (cue.fadeInFrames ?? 0) * 1600;
++      const No = (cue.fadeOutFrames ?? 0) * 1600;
++      const value = cue.loop ? pcm[a + (n % (pcm.length - a))]! : a + n < pcm.length ? pcm[a + n]! : 0;
++      sum += value * Math.pow(10, (cue.gainDb ?? 0) / 20) * (n < Ni ? n / Ni : 1) * (n >= N - No ? (N - 1 - n) / No : 1);
++    }
++    out[t] = Math.max(-1, Math.min(1, sum));
++  }
++  return out;
++}
++
++// Byte comparison: a failing deep equality over 720 000 samples would stall on building its diff.
++const same = (a: Float64Array, b: Float64Array) => Buffer.from(a.buffer).equals(Buffer.from(b.buffer));
++
++const digest = (samples: Float64Array) => {
++  const ints = Int32Array.from(samples, (v) => Math.round(v * 8_388_607));
++  return createHash('sha256').update(new Uint8Array(ints.buffer)).digest('hex');
++};
++
++describe('cas-first-horror mix', () => {
++  const first = collect(createMixer(timeline, load), 48_000);
++
++  it('has 450 frames of samples', () => {
++    expect(first.left.length).toBe(720_000);
++    expect(timeline.cues).toHaveLength(8);
++  });
++  it('is identical when mixed again with another chunk size', () => {
++    const second = collect(createMixer(timeline, load), 4_097);
++    expect([same(second.left, first.left), same(second.right, first.right), second.clipped]).toEqual([true, true, first.clipped]);
++  });
++  it('matches the formulas of the specification', () => {
++    const expected = reference();
++    let worst = 0;
++    expected.forEach((v, i) => { worst = Math.max(worst, Math.abs(v - first.left[i]!), Math.abs(v - first.right[i]!)); });
++    expect(worst).toBeLessThan(1e-12);
++  });
++  it('matches the stored values', () => {
++    expect({ clipped: first.clipped, sha256: digest(first.left) }).toMatchInlineSnapshot(`
++      {
++        "clipped": 0,
++        "sha256": "b4b2dd3e50d608eec74121eedc5d79fb927c6418ad5d609f353f74e6c92c00d7",
++      }
++    `);
++    expect(same(first.right, first.left)).toBe(true); // All sample sources are mono.
++  });
++});
+diff --git a/packages/audio/tests/wav.test.ts b/packages/audio/tests/wav.test.ts
+new file mode 100644
+index 0000000..5cc1ea6
+--- /dev/null
++++ b/packages/audio/tests/wav.test.ts
+@@ -0,0 +1,151 @@
++import { describe, expect, it } from 'vitest';
++import { MAX_SOURCE_SAMPLES, MAX_WAV_BYTES, parseWav, WavError, type WavErrorCode } from '../src/index.js';
++import { chunk, fmtBody, riff, wav } from './helpers.js';
++
++function decode(bytes: Uint8Array) {
++  const s = parseWav(bytes);
++  const left = new Float64Array(s.length);
++  const right = new Float64Array(s.length);
++  s.read(0, s.length, left, right, 0);
++  return { channels: s.channels, bits: s.bitsPerSample, left: [...left], right: [...right] };
++}
++
++const code = (bytes: Uint8Array): WavErrorCode | 'ok' => {
++  try {
++    parseWav(bytes);
++    return 'ok';
++  } catch (e) {
++    if (e instanceof WavError) return e.code;
++    throw e;
++  }
++};
++
++const fmt = (body = fmtBody()) => chunk('fmt ', body);
++const data = (bytes: number) => chunk('data', new Uint8Array(bytes));
++const patch = (bytes: Uint8Array, at: number, value: number, width: 2 | 4 = 2) => {
++  const copy = bytes.slice();
++  const view = new DataView(copy.buffer);
++  if (width === 2) view.setUint16(at, value, true);
++  else view.setUint32(at, value, true);
++  return copy;
++};
++
++describe('golden PCM decoding', () => {
++  it('normalizes 16 bit by 32768', () => {
++    expect(decode(wav([0, 16384, -32768, 32767, -1])).left).toEqual([0, 0.5, -1, 32767 / 32768, -1 / 32768]);
++  });
++  it('normalizes 24 bit by 8388608', () => {
++    expect(decode(wav([4194304, -8388608, 8388607, -1], { bits: 24 })).left).toEqual([0.5, -1, 8388607 / 8388608, -1 / 8388608]);
++  });
++  it('reads little endian bytes as written in a file', () => {
++    const bytes = riff(fmt(fmtBody({ bits: 24 })), chunk('data', new Uint8Array([0x01, 0x00, 0x40])));
++    expect(decode(bytes).left).toEqual([4194305 / 8388608]);
++  });
++  it('keeps stereo channels apart', () => {
++    expect(decode(wav([16384, -16384, 8192, -8192], { channels: 2 }))).toMatchObject({ channels: 2, left: [0.5, 0.25], right: [-0.5, -0.25] });
++    expect(decode(wav([4194304, -4194304], { channels: 2, bits: 24 }))).toMatchObject({ left: [0.5], right: [-0.5] });
++  });
++  it('plays mono equally on both channels (TEST_PLAN A14)', () => {
++    const { left, right } = decode(wav([100, -200, 300]));
++    expect(right).toEqual(left);
++  });
++  it('accepts extensible PCM', () => {
++    expect(decode(wav([16384], { extensible: true })).left).toEqual([0.5]);
++    expect(decode(wav([4194304, 0], { extensible: true, bits: 24, channels: 2 })).left).toEqual([0.5]);
++  });
++  it('accepts an 18 byte PCM fmt chunk, unknown chunks and odd chunk sizes', () => {
++    const long = new Uint8Array(18);
++    long.set(fmtBody());
++    expect(code(riff(fmt(long), data(4)))).toBe('ok');
++    expect(code(riff(chunk('JUNK', new Uint8Array(3)), fmt(), chunk('LIST', new Uint8Array(5)), data(4), chunk('id3 ', new Uint8Array(1))))).toBe('ok');
++  });
++  it('reads from a view that does not start at offset 0', () => {
++    const bytes = wav([16384]);
++    const shifted = new Uint8Array(bytes.length + 3);
++    shifted.set(bytes, 3);
++    expect(decode(shifted.subarray(3)).left).toEqual([0.5]);
++  });
++  it('rejects reads outside the source', () => {
++    const s = parseWav(wav([1, 2]));
++    const out = new Float64Array(4);
++    expect(() => s.read(1, 2, out, out, 0)).toThrow(RangeError);
++    expect(() => s.read(-1, 1, out, out, 0)).toThrow(RangeError);
++  });
++});
++
++describe('format rules', () => {
++  it.each([
++    ['44100 Hz', { rate: 44_100 }],
++    ['8 bit', { bits: 8 }],
++    ['32 bit integer', { bits: 32 }],
++    ['32 bit float', { bits: 32, formatTag: 3 }],
++    ['A-law tag', { formatTag: 6 }],
++    ['extensible float', { extensible: true, formatTag: 3, bits: 32 }],
++    ['three channels', { channels: 3 }],
++    ['zero channels', { channels: 0 }],
++  ])('rejects %s', (_name, options) => {
++    expect(code(riff(fmt(fmtBody(options)), data(0)))).toBe('ASSET_WAV_FORMAT');
++  });
++  it('rejects extensible PCM whose valid bits differ from the container', () => {
++    expect(code(riff(fmt(patch(fmtBody({ extensible: true, bits: 24 }), 18, 20)), data(0)))).toBe('ASSET_WAV_FORMAT');
++  });
++  it('rejects an extensible chunk with a foreign subformat GUID', () => {
++    expect(code(riff(fmt(patch(fmtBody({ extensible: true }), 30, 0x1234)), data(0)))).toBe('ASSET_WAV_FORMAT');
++  });
++});
++
++describe('chunk structure and sizes', () => {
++  const good = riff(fmt(), data(4));
++  it.each<[string, Uint8Array]>([
++    ['empty file', new Uint8Array(0)],
++    ['not RIFF', new TextEncoder().encode('OggS00000000000000')],
++    ['RF64', new Uint8Array([...new TextEncoder().encode('RF64'), ...good.subarray(4)])],
++    ['RIFF size too small', patch(good, 4, good.length - 10, 4)],
++    ['RIFF size too large', patch(good, 4, good.length, 4)],
++    ['trailing bytes', new Uint8Array([...good, 0])],
++    ['truncated file', good.subarray(0, good.length - 1)],
++    ['truncated chunk header', riff(fmt(), data(4), new Uint8Array(4))],
++    ['chunk past the end', riff(fmt(), chunk('data', new Uint8Array(4), 6))],
++    ['huge chunk size', riff(fmt(), chunk('data', new Uint8Array(4), 0xffffffff))],
++    ['missing pad byte', riff(fmt(), data(4), chunk('JUNK', new Uint8Array(3)).subarray(0, 11))],
++    ['no fmt', riff(chunk('JUNK', new Uint8Array(4)))],
++    ['no data', riff(fmt())],
++    ['data before fmt', riff(data(4), fmt())],
++    ['two fmt', riff(fmt(), fmt(), data(4))],
++    ['two data', riff(fmt(), data(4), data(4))],
++    ['short fmt', riff(fmt(fmtBody().subarray(0, 14)), data(4))],
++    ['bad cbSize', riff(fmt(new Uint8Array([...fmtBody(), 5, 0])), data(4))],
++    ['extensible fmt of 16 bytes', riff(fmt(patch(fmtBody(), 0, 0xfffe)), data(4))],
++    ['wrong block align', riff(fmt(patch(fmtBody(), 12, 4)), data(4))],
++    ['wrong byte rate', riff(fmt(patch(fmtBody(), 8, 1, 4)), data(4))],
++    ['half a sample', riff(fmt(), data(3))],
++    ['half a stereo frame', riff(fmt(fmtBody({ channels: 2 })), data(6))],
++  ])('rejects %s', (_name, bytes) => {
++    expect(code(bytes)).toBe('ASSET_WAV_INVALID');
++  });
++
++  it('only ever throws WavError on damaged files', () => {
++    const seeds = [wav([1, 2, 3, 4]), wav([1, 2, 3, 4], { extensible: true, bits: 24, channels: 2 })];
++    let state = 1;
++    const random = (n: number) => (state = (Math.imul(state, 48_271) >>> 0) % 2_147_483_647) % n;
++    for (const seed of seeds) {
++      for (let length = 0; length <= seed.length; length++) code(seed.subarray(0, length));
++      for (let round = 0; round < 5_000; round++) {
++        const copy = seed.slice();
++        for (let n = 1 + random(4); n > 0; n--) copy[random(copy.length)] = random(256);
++        code(copy); // Anything other than WavError is rethrown and fails the test.
++      }
++    }
++  });
++});
++
++describe('limits', () => {
++  it('accepts 28 800 000 samples and rejects one more (TEST_PLAN A12)', () => {
++    const file = (samples: number) => riff(fmt(), data(samples * 2));
++    expect(parseWav(file(MAX_SOURCE_SAMPLES)).length).toBe(28_800_000);
++    expect(code(file(MAX_SOURCE_SAMPLES + 1))).toBe('LIMIT_AUDIO_SOURCE');
++  });
++  it('rejects a file over 120 MB before reading it', () => {
++    expect(code(new Uint8Array(MAX_WAV_BYTES + 1))).toBe('LIMIT_AUDIO_SIZE');
++  });
++});
+diff --git a/packages/audio/tsconfig.build.json b/packages/audio/tsconfig.build.json
+new file mode 100644
+index 0000000..596b1fc
+--- /dev/null
++++ b/packages/audio/tsconfig.build.json
+@@ -0,0 +1,5 @@
++{
++  "extends": "../../tsconfig.base.json",
++  "compilerOptions": { "rootDir": "src", "outDir": "dist", "lib": ["ES2022"] },
++  "include": ["src"]
++}
+diff --git a/packages/audio/tsconfig.json b/packages/audio/tsconfig.json
+new file mode 100644
+index 0000000..8b4c350
+--- /dev/null
++++ b/packages/audio/tsconfig.json
+@@ -0,0 +1 @@
++{ "extends": "../../tsconfig.base.json", "compilerOptions": { "types": ["node"] }, "include": ["src", "tests"] }
+diff --git a/packages/contracts/package.json b/packages/contracts/package.json
+index 3c60afc..1fd1fd0 100644
+--- a/packages/contracts/package.json
++++ b/packages/contracts/package.json
+@@ -15,6 +15,9 @@
+     "typecheck": "pnpm generate && tsc -p tsconfig.json --noEmit",
+     "test": "vitest run"
+   },
++  "dependencies": {
++    "@cas/audio": "workspace:*"
++  },
+   "devDependencies": {
+     "ajv": "8.21.0",
+     "esbuild": "0.25.12",
+diff --git a/packages/contracts/src/audio-rules.ts b/packages/contracts/src/audio-rules.ts
+new file mode 100644
+index 0000000..cddc65a
+--- /dev/null
++++ b/packages/contracts/src/audio-rules.ts
+@@ -0,0 +1,43 @@
++/** WAV, source length, polyphony and provenance rules (PACKAGE_SPEC sections 5, 11 and 15). */
++import { buildTimeline, checkCueSource, findPolyphonyExcess, MAX_PACKAGE_CUES, parseWav, samplesPerFrame, WavError } from '@cas/audio';
++import type { IssueList } from './issues.js';
++import type { PackageDocuments } from './types.js';
++
++export function checkAudioRules(docs: PackageDocuments, files: ReadonlyMap<string, Uint8Array>, issues: IssueList): void {
++  const { manifest, assetIndex, scenes } = docs;
++  const assetFile = manifest.assetIndex;
++
++  // Source length of every audio asset that could be parsed. The asset type decides, never the file name.
++  const lengths = new Map<string, number>();
++  assetIndex.assets.forEach((asset, i) => {
++    if (asset.type !== 'audio') return;
++    if (!asset.license?.trim()) issues.warn('ASSET_LICENSE_MISSING', assetFile, `/assets/${i}`, `Audio asset "${asset.id}" has no license`);
++    const bytes = files.get(asset.path);
++    if (!bytes) return; // Reported as REF_FILE_MISSING.
++    try {
++      lengths.set(asset.id, parseWav(bytes).length);
++    } catch (e) {
++      if (!(e instanceof WavError)) throw e;
++      issues.error(e.code, asset.path, '', e.message);
++    }
++  });
++
++  const timeline = buildTimeline({ manifest, scenes });
++  const spf = samplesPerFrame(manifest.fps);
++  const place = ({ scene, index }: (typeof timeline.cues)[number]['origin']) =>
++    ({ file: scene === null ? 'manifest.json' : manifest.scenes[scene]!.path, pointer: `/audio/${index}` });
++
++  for (const { cue, origin } of timeline.cues) {
++    const length = lengths.get(cue.assetId);
++    if (length === undefined) continue;
++    const problem = checkCueSource(cue, length, spf);
++    if (problem) issues.error(problem.code, place(origin).file, place(origin).pointer, problem.message);
++  }
++
++  if (timeline.cues.length > MAX_PACKAGE_CUES) issues.error('LIMIT_AUDIO_CUES', 'manifest.json', '', `More than ${MAX_PACKAGE_CUES} audio cues`);
++  const excess = findPolyphonyExcess(timeline.cues.map((c) => c.cue));
++  if (excess >= 0) {
++    const { file, pointer } = place(timeline.cues[excess]!.origin);
++    issues.error('LIMIT_AUDIO_POLYPHONY', file, pointer, 'More than 16 audio cues sound at once');
++  }
++}
+diff --git a/packages/contracts/src/index.ts b/packages/contracts/src/index.ts
+index b598ebe..0fbe157 100644
+--- a/packages/contracts/src/index.ts
++++ b/packages/contracts/src/index.ts
+@@ -2,4 +2,4 @@ export * from './types.js';
+ export * from './issues.js';
+ export * from './channels.js';
+ export { parseStrictJson, JsonError, MAX_JSON_BYTES } from './json.js';
+-export { validateDocuments, type DocumentValidation } from './validate.js';
++export { validateDocuments, VALIDATOR_VERSION, type DocumentValidation } from './validate.js';
+diff --git a/packages/contracts/src/semantics.ts b/packages/contracts/src/semantics.ts
+index 71d83b0..674c200 100644
+--- a/packages/contracts/src/semantics.ts
++++ b/packages/contracts/src/semantics.ts
+@@ -1,4 +1,5 @@
+ /** Cross-document rules (PACKAGE_SPEC sections 1, 3-7, 11-13). */
++import { checkAudioRules } from './audio-rules.js';
+ import { expandCues, findCueConflicts } from './channels.js';
+ import type { IssueList } from './issues.js';
+ import type { AssetType, Character, PackageDocuments, Scene } from './types.js';
+@@ -210,6 +211,8 @@ export function checkSemantics(docs: PackageDocuments, files: ReadonlyMap<string
+     audio(scene.audio, D, file);
+   }
+ 
++  checkAudioRules(docs, files, issues);
++
+   for (const a of assetIndex.assets) if (!usedAssets.has(a.id)) issues.warn('REF_UNUSED_ASSET', assetFile, '', `Asset "${a.id}" is not used`);
+   for (const c of characters) if (!usedCharacters.has(c.id)) issues.warn('REF_UNUSED_CHARACTER', 'manifest.json', '/characters', `Character "${c.id}" is not used`);
+ }
+diff --git a/packages/contracts/src/validate.ts b/packages/contracts/src/validate.ts
+index cb34fac..6e2e2c6 100644
+--- a/packages/contracts/src/validate.ts
++++ b/packages/contracts/src/validate.ts
+@@ -4,14 +4,20 @@ import { JsonError, parseStrictJson } from './json.js';
+ import { checkSemantics } from './semantics.js';
+ import type { AssetIndex, Character, Manifest, PackageDocuments, RenderProfile, Scene } from './types.js';
+ 
++/**
++ * Raised when the validator accepts different input or reports different issues for the same
++ * `schemaVersion`. Changes are listed in docs/COMPATIBILITY.md.
++ */
++export const VALIDATOR_VERSION = '0.2.0';
++
+ export type DocumentValidation =
+   | { valid: true; documents: PackageDocuments; errors: []; warnings: Issue[] }
+   | { valid: false; errors: Issue[]; warnings: Issue[] };
+ 
+ /**
+- * Validates the JSON documents and their cross references.
+- * NOT a complete package validator: ZIP safety, SVG rules, media signatures and
+- * cue conflicts are not checked here.
++ * Validates the JSON documents, their cross references and the audio files.
++ * NOT a complete package validator: ZIP safety, SVG rules and the signatures of
++ * media other than WAV are not checked here.
+  */
+ export function validateDocuments(files: ReadonlyMap<string, Uint8Array>): DocumentValidation {
+   const issues = new IssueList();
+diff --git a/packages/contracts/tests/audio.test.ts b/packages/contracts/tests/audio.test.ts
+new file mode 100644
+index 0000000..dbab26d
+--- /dev/null
++++ b/packages/contracts/tests/audio.test.ts
+@@ -0,0 +1,112 @@
++/** Audio rules as reported by the validator (PACKAGE_SPEC sections 5, 11 and 15). */
++import { describe, expect, it } from 'vitest';
++import { validateDocuments, VALIDATOR_VERSION } from '../src/index.js';
++
++/** Mono 16 bit 48 kHz silence. */
++function wav(samples: number, rate = 48_000): Uint8Array {
++  const out = new Uint8Array(44 + samples * 2);
++  const view = new DataView(out.buffer);
++  const text = (at: number, s: string) => out.set(new TextEncoder().encode(s), at);
++  text(0, 'RIFF'); view.setUint32(4, out.length - 8, true); text(8, 'WAVE');
++  text(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
++  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
++  text(36, 'data'); view.setUint32(40, samples * 2, true);
++  return out;
++}
++
++interface Options {
++  scene?: object[];
++  global?: object[];
++  audio?: Uint8Array;
++  license?: string;
++  /** Length of the first scene. */
++  firstFrames?: number;
++}
++
++function validate({ scene = [], global = [], audio = wav(48_000), license = 'test', firstFrames = 30 }: Options = {}) {
++  const schemaVersion = '1.0.0';
++  const enc = (v: unknown) => new TextEncoder().encode(JSON.stringify(v));
++  const asset = { id: 'tone', type: 'audio', path: 'audio/misleading-name.wav', sha256: '0'.repeat(64), bytes: audio.length, ...(license ? { license } : {}) };
++  return validateDocuments(new Map<string, Uint8Array>([
++    ['manifest.json', enc({
++      schemaVersion, packageId: 'audio-fixture', packageVersion: 1, title: 'Audio fixture', language: 'id', fps: 30,
++      stage: { width: 1080, height: 1920 }, renderProfile: 'render-profile.json', assetIndex: 'assets.json',
++      scenes: [{ id: 'one', path: 'scenes/one.json' }, { id: 'two', path: 'scenes/two.json' }], characters: [], audio: global,
++    })],
++    ['render-profile.json', enc({
++      schemaVersion, id: 'vertical', width: 1080, height: 1920, fps: 30, container: 'mp4',
++      video: { codec: 'h264', pixelFormat: 'yuv420p', crf: 18 },
++      audio: { codec: 'aac', bitrateKbps: 192, sampleRate: 48000, channels: 2 }, color: 'bt709',
++    })],
++    ['assets.json', enc({ schemaVersion, assets: [asset] })],
++    ...['one', 'two'].map((id, i) => [`scenes/${id}.json`, enc({
++      schemaVersion, id, durationFrames: i === 0 ? firstFrames : 30, backgroundColor: '#000000', camera: { x: 540, y: 960, zoom: 1 },
++      planes: [], cues: [], captions: [], audio: i === 1 ? scene : [],
++    })] as const),
++    ['audio/misleading-name.wav', audio],
++  ]));
++}
++
++const cue = (id: string, extra: object = {}) => ({ id, assetId: 'tone', bus: 'sfx', startFrame: 0, durationFrames: 30, ...extra });
++const where = (issues: { code: string; file: string; pointer: string }[]) => issues.map((i) => [i.code, i.file, i.pointer]);
++
++describe('validator audio rules', () => {
++  it('accepts valid audio and has a version', () => {
++    expect(validate({ scene: [cue('a')], global: [cue('b', { durationFrames: 60, loop: true })] })).toMatchObject({ valid: true, warnings: [] });
++    expect(VALIDATOR_VERSION).toBe('0.2.0');
++  });
++  it.each([
++    ['not a WAV', new TextEncoder().encode('ID3 this is an mp3'), 'ASSET_WAV_INVALID'],
++    ['44.1 kHz', wav(48_000, 44_100), 'ASSET_WAV_FORMAT'],
++    ['truncated', wav(48_000).subarray(0, 1000), 'ASSET_WAV_INVALID'],
++  ])('reports %s against the media file, even when unused', (_name, audio, code) => {
++    expect(where(validate({ audio }).errors)).toEqual([[code, 'audio/misleading-name.wav', '']]);
++  });
++  it('reports source length and trim at the declaring document (A3, A4)', () => {
++    const result = validate({ scene: [cue('a', { trimStartFrames: 1 })], global: [cue('b', { trimStartFrames: 30, loop: true })] });
++    expect(where(result.errors)).toEqual([
++      ['TIMING_AUDIO_TRIM', 'manifest.json', '/audio/0'],
++      ['TIMING_AUDIO_SOURCE_SHORT', 'scenes/two.json', '/audio/0'],
++    ]);
++  });
++  it('reports fades and intervals (A6, A10)', () => {
++    const codes = (extra: object) => validate({ scene: [cue('a', { loop: true, ...extra })] }).errors.map((e) => e.code);
++    expect(codes({ fadeInFrames: 16, fadeOutFrames: 15 })).toEqual(['TIMING_AUDIO_FADE']);
++    expect(codes({ startFrame: 1, durationFrames: 29 })).toEqual([]);
++    expect(codes({ startFrame: 1 })).toEqual(['TIMING_OUT_OF_RANGE']);
++  });
++  it('limits the total duration to 18 000 frames at 30 fps (A11)', () => {
++    expect(validate({ firstFrames: 17_970 }).valid).toBe(true);
++    expect(validate({ firstFrames: 17_971 }).errors.map((e) => e.code)).toEqual(['LIMIT_DURATION']);
++  });
++  it('limits a source to 10 minutes (A12)', () => {
++    expect(validate({ audio: wav(28_800_000) }).valid).toBe(true);
++    expect(where(validate({ audio: wav(28_800_001) }).errors)).toEqual([['LIMIT_AUDIO_SOURCE', 'audio/misleading-name.wav', '']]);
++  });
++  it('allows only the last partial frame to be padding (A13)', () => {
++    const codes = (durationFrames: number) => validate({ audio: wav(100_001), firstFrames: 100, global: [cue('a', { durationFrames })] }).errors.map((e) => e.code);
++    expect(codes(63)).toEqual([]);
++    expect(codes(64)).toEqual(['TIMING_AUDIO_SOURCE_SHORT']);
++  });
++  it('counts manifest and scene cues together on the global timeline (A9)', () => {
++    const scene = Array.from({ length: 8 }, (_, i) => cue(`s${i}`));
++    const bed = (n: number) => Array.from({ length: n }, (_, i) => cue(`g${i}`, { durationFrames: 60, loop: true }));
++    expect(validate({ scene, global: bed(8) }).valid).toBe(true);
++    expect(validate({ scene, global: bed(9) }).errors.map((e) => e.code)).toEqual(['LIMIT_AUDIO_POLYPHONY']);
++    // Scene cues of the second scene do not overlap global cues that end with the first.
++    expect(validate({ scene, global: Array.from({ length: 16 }, (_, i) => cue(`g${i}`)) }).valid).toBe(true);
++  });
++  it('limits the package to 500 audio cues', () => {
++    const cues = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => cue(`${prefix}${i}`, { startFrame: i % 30, durationFrames: 1 }));
++    const codes = (n: number) => validate({ scene: cues('s', 240), global: cues('g', n) }).errors.map((e) => e.code);
++    expect(codes(260)).not.toContain('LIMIT_AUDIO_CUES');
++    expect(codes(261)).toContain('LIMIT_AUDIO_CUES');
++  });
++  it('warns, and stays valid, when a license is missing or blank (P1, P2)', () => {
++    for (const license of ['', '   ']) {
++      const result = validate({ scene: [cue('a')], license });
++      expect(result.valid).toBe(true);
++      expect(where(result.warnings)).toEqual([['ASSET_LICENSE_MISSING', 'assets.json', '/assets/0']]);
++    }
++  });
++});
+diff --git a/packages/scene-runtime/tests/extension.test.ts b/packages/scene-runtime/tests/extension.test.ts
+index 6741884..83f6711 100644
+--- a/packages/scene-runtime/tests/extension.test.ts
++++ b/packages/scene-runtime/tests/extension.test.ts
+@@ -98,4 +98,20 @@ describe('Package 1.0 compatibility', () => {
+     });
+     expect(validateDocuments(files).errors).toEqual([]);
+   });
++
++  it('warns once for each audio asset without a license, and not for the sample (TEST_PLAN P2)', () => {
++    expect(validateDocuments(sample()).warnings).toEqual([]);
++    const files = sample();
++    const audio: number[] = [];
++    edit(files, 'assets.json', (index) => {
++      index.assets.forEach((asset: any, i: number) => {
++        if (asset.type !== 'audio') return;
++        delete asset.license;
++        audio.push(i);
++      });
++    });
++    const { warnings } = validateDocuments(files);
++    expect(audio).toHaveLength(7);
++    expect(warnings.map((w) => [w.code, w.pointer]).sort()).toEqual(audio.map((i) => ['ASSET_LICENSE_MISSING', `/assets/${i}`]).sort());
++  });
+ });
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index d0c9cb0..0efd9a6 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -54,7 +54,23 @@ importers:
+         specifier: 3.2.7
+         version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)
+ 
++  packages/audio:
++    devDependencies:
++      '@types/node':
++        specifier: 22.20.8
++        version: 22.20.8
++      typescript:
++        specifier: 5.9.3
++        version: 5.9.3
++      vitest:
++        specifier: 3.2.7
++        version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)
++
+   packages/contracts:
++    dependencies:
++      '@cas/audio':
++        specifier: workspace:*
++        version: link:../audio
+     devDependencies:
+       ajv:
+         specifier: 8.21.0

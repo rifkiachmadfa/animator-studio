@@ -642,7 +642,7 @@
     {
       "id": "s3-whisper",
       "assetId": "whisper",
-      "bus": "narration",
+      "bus": "sfx",
       "startFrame": 100,
       "durationFrames": 45,
       "gainDb": 2

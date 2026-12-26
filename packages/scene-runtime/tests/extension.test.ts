@@ -98,4 +98,20 @@ describe('Package 1.0 compatibility', () => {
     });
     expect(validateDocuments(files).errors).toEqual([]);
   });
+
+  it('warns once for each audio asset without a license, and not for the sample (TEST_PLAN P2)', () => {
+    expect(validateDocuments(sample()).warnings).toEqual([]);
+    const files = sample();
+    const audio: number[] = [];
+    edit(files, 'assets.json', (index) => {
+      index.assets.forEach((asset: any, i: number) => {
+        if (asset.type !== 'audio') return;
+        delete asset.license;
+        audio.push(i);
+      });
+    });
+    const { warnings } = validateDocuments(files);
+    expect(audio).toHaveLength(7);
+    expect(warnings.map((w) => [w.code, w.pointer]).sort()).toEqual(audio.map((i) => ['ASSET_LICENSE_MISSING', `/assets/${i}`]).sort());
+  });
 });

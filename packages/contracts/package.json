@@ -15,6 +15,9 @@
     "typecheck": "pnpm generate && tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
+  "dependencies": {
+    "@cas/audio": "workspace:*"
+  },
   "devDependencies": {
     "ajv": "8.21.0",
     "esbuild": "0.25.12",

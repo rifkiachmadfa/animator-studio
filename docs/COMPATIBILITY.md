@@ -29,3 +29,23 @@ A validator may become stricter to close a vulnerability without changing `schem
 
 ## Stored packages and rendering
 Imported packages are immutable. Each render records package hash, `schemaVersion`, `validatorVersion`, engine version and render profile. A runtime change that alters frames for an unchanged package requires a new engine version and a changelog note.
+
+## Validator changelog
+`validatorVersion` is exported as `VALIDATOR_VERSION` by `@cas/contracts`. Builds before it had no version number.
+
+### 0.2.0 (phase A1)
+No schema change. Audio rules that `PACKAGE_SPEC.md` 1.0 already required are now enforced, so a package that breaks them is **rejected where it was accepted before**. The repository sample passes.
+
+| Code | Severity | Meaning |
+|---|---|---|
+| `ASSET_WAV_INVALID` | error | Broken or inconsistent WAV structure |
+| `ASSET_WAV_FORMAT` | error | Not PCM 16 or 24 bit, 48 000 Hz, mono or stereo |
+| `LIMIT_AUDIO_SIZE` | error | Audio file over 120 MB |
+| `LIMIT_AUDIO_SOURCE` | error | Audio source over 10 minutes |
+| `TIMING_AUDIO_TRIM` | error | Trim starts at or after the end of the source |
+| `TIMING_AUDIO_SOURCE_SHORT` | error | Source too short for a cue without `loop` |
+| `LIMIT_AUDIO_POLYPHONY` | error | More than 16 cues sound at once |
+| `LIMIT_AUDIO_CUES` | error | More than 500 audio cues in the package |
+| `ASSET_LICENSE_MISSING` | warning | Audio asset without `license` |
+
+WAV files are checked for every asset of type `audio`, used or not. The file name plays no part.

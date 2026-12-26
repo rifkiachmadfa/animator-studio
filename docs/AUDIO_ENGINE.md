@@ -37,6 +37,12 @@ build/v<N> -> validator -> evaluate(frame) -> renderer
 - **Tests:** unit per case with golden PCM; integration: mix of the sample twice and against stored values; regression: sample pictures unchanged.
 - **Docs:** TEST_PLAN, PACKAGE_SPEC section 5 (warning), COMPATIBILITY changelog (new codes, `validatorVersion`), sample README.
 
+**Status:** implemented, awaiting owner approval. Choices made while implementing:
+- The validator applies the WAV, source-length, polyphony and cue-count rules, so `@cas/contracts` depends on `@cas/audio`; `@cas/audio` has no dependencies.
+- A source is decoded range by range. The encoded WAV bytes of each used source stay in memory; decoded audio and the mix do not. `SampleSource` allows a file-backed source later.
+- The mixer returns `Float64Array` stereo and, per range, the number of clipped sample frames.
+- A blank `license` counts as missing.
+
 ### A2: Audio preview
 - **Scope:** audio transport and audio clock (ADR-004 section 6).
 - **Accept:** play, pause, resume, stop, seek and scene selection schedule the sample offset of the shown frame; position differs from the frame by at most one frame in the browser test; end of timeline plays the last frame's audio.
