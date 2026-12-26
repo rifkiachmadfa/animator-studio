@@ -99,7 +99,8 @@ Proposed; exact versions are locked at the start of Phase 2.
 
 - `linux/amd64` container referenced by digest.
 - Playwright 1.63.0 with its bundled Chromium, and FFmpeg 6.1.1, as candidate versions.
-- `--disable-gpu`, `--force-color-profile=srgb`; device scale factor 1; viewport equals output size.
+- `--disable-gpu`, `--disable-partial-raster`, `--force-color-profile=srgb`; device scale factor 1; viewport equals output size.
+- Without `--disable-partial-raster`, Chromium reuses tiles of the previously drawn frame and V11 fails on the sample package (differences of 1/255).
 - Fixed locale and time zone; no network; package fonts only.
 - Before capture: fonts ready, images decoded, two animation frames.
 - Fixed x264 thread count.

@@ -1,5 +1,7 @@
 /** Runs the bundled runtime in headless Chromium and reads back pixels. */
 import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium, type Browser, type Page } from 'playwright';
@@ -53,13 +55,25 @@ export function files(spec: SceneSpec, edit?: (d: Documents) => void): Record<st
   return Object.fromEntries(Array.from(map, ([path, bytes]) => [path, Buffer.from(bytes).toString('base64')]));
 }
 
+/** The repository's sample package, read as it is: path -> base64. */
+export function sampleFiles(): Record<string, string> {
+  const root = fileURLToPath(new URL('../../../../cas-first-horror', import.meta.url));
+  return Object.fromEntries(readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => {
+      const path = join(e.parentPath, e.name);
+      return [relative(root, path), readFileSync(path).toString('base64')];
+    }));
+}
+
 export async function startBrowser() {
   const bundle = await build({
     entryPoints: [fileURLToPath(new URL('./entry.ts', import.meta.url))],
     bundle: true, format: 'iife', platform: 'browser', write: false,
   });
   const script = bundle.outputFiles[0]!.text;
-  const browser: Browser = await chromium.launch({ args: ['--force-color-profile=srgb', '--disable-gpu'] });
+  // Partial raster reuses tiles of the previous frame, which made pixels depend on the seek history (±1).
+  const browser: Browser = await chromium.launch({ args: ['--force-color-profile=srgb', '--disable-gpu', '--disable-partial-raster'] });
 
   return {
     close: () => browser.close(),

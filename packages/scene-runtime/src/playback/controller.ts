@@ -58,7 +58,7 @@ export interface PlaybackController {
 
 export interface ControllerOptions {
   readonly clock: Clock;
-  /** Draws a state. Runs before listeners; if it throws, playback pauses. */
+  /** Draws a state. Runs before listeners; if it throws, playback pauses and listeners are told. */
   readonly apply?: (state: PlaybackState) => void;
 }
 
@@ -77,6 +77,8 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
   let anchorFrame = 0;
   let anchorTime = 0;
   let handle: number | undefined;
+  /** The last draw failed, so the picture does not show `frame`. */
+  let stale = false;
   let destroyed = false;
   const listeners = new Set<(state: PlaybackState) => void>();
 
@@ -108,21 +110,29 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
     anchorTime = clock.now();
   };
 
+  const notify = () => {
+    for (const listener of [...listeners]) listener(getState());
+  };
+
   const change = (nextStatus: PlaybackStatus, nextFrame: number) => {
     const frameChanged = nextFrame !== frame;
-    if (!frameChanged && nextStatus === status) return;
+    if (!frameChanged && nextStatus === status && !stale) return;
+    const redraw = frameChanged || stale;
     frame = nextFrame;
     status = nextStatus;
-    if (frameChanged) {
+    if (redraw) {
       try {
         apply?.(getState());
+        stale = false;
       } catch (error) {
+        stale = true;
         cancel();
         status = 'paused';
+        notify();
         throw error;
       }
     }
-    for (const listener of [...listeners]) listener(getState());
+    notify();
   };
 
   const schedule = () => {

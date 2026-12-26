@@ -1,6 +1,6 @@
 # Phase 2 Progress
 
-- Last completed subphase: **2E — Studio Preview Integration**
+- Last completed subphase: **2F — Integration & Stabilization**
 - Next: not started. Open before closing Phase 2: decide where captions and audio preview belong.
 - Sample package `cas-first-horror/` loads with no warnings and plays in the Studio preview. Captions and audio are not output yet.
 
@@ -49,6 +49,22 @@ Captions and audio playback.
 - `@cas/studio` (React, Vite, Tailwind): preview page with stage, play/pause, stop, frame scrubber, scene selector, frame, time, FPS and duration.
 - Bundles `cas-first-horror/` and loads it through `loadPackage`; load errors are listed on screen. No upload.
 - Browser tests (`pnpm --filter @cas/studio test:browser`) against the production build and the dev server.
+
+## 2F delivered
+End-to-end test over `cas-first-horror/` (`packages/scene-runtime/tests/browser/integration.test.ts`, 8 cases):
+- Loads without warnings; all listed assets decode (SVG, PNG, font, WAV).
+- Every element and character part of the 3 scenes is mounted and decoded.
+- Playback with a manual clock shows frames 0..449 once, in order, with the right scene; pauses on 449; play restarts.
+- Camera and parallax transforms read from the DOM match section 8 on every frame.
+- Removing any single cue changes at least one sampled picture.
+- 55 sampled frames give the same pixels in order, shuffled, and (4 of them) in a fresh page.
+
+Fixed:
+- Playback: a failed draw paused without telling listeners, so the UI kept showing `playing`; the next seek to the same frame did not redraw.
+- Render environment: with Chromium partial raster, scrubbing forward differed from a fresh draw by 1/255 (5 of 55 sampled frames). `--disable-partial-raster` added to the test browser and to `TEST_PLAN.md`. The Phase 3 render worker must use it. The Studio preview in a user's browser is not affected by this flag.
+- Sample content (`packageVersion` 2): the floor shadow in `scene-001` started at x=330, where Sari ends, not at x=130, where she starts. Cue `shadow-x-start` had no effect.
+
+Results on 2026-12-27: `pnpm check` passes (106 unit tests); browser tests pass (scene-runtime 55, three runs in a row; studio 7).
 
 ## Schema choices to approve
 `PACKAGE_SPEC.md` leaves these open. The schemas chose:

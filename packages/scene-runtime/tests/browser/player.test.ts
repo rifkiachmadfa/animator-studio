@@ -1,18 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { fill, files, pixels, plane, screenshot, startBrowser } from './harness.js';
+import { fill, files, pixels, plane, sampleFiles, screenshot, startBrowser } from './harness.js';
 
-/** The repository's sample package, read as it is. */
-const SAMPLE = fileURLToPath(new URL('../../../../cas-first-horror', import.meta.url));
-const sample = Object.fromEntries(readdirSync(SAMPLE, { recursive: true, withFileTypes: true })
-  .filter((e) => e.isFile())
-  .map((e) => {
-    const path = join(e.parentPath, e.name);
-    return [relative(SAMPLE, path), readFileSync(path).toString('base64')];
-  }));
+const sample = sampleFiles();
 /** Half size of the 1080×1920 stage. */
 const [W, H] = [540, 960];
 

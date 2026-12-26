@@ -227,6 +227,29 @@ describe('lifecycle', () => {
     expect(controller.getState().status).toBe('paused');
     expect(time.pending.size).toBe(0);
   });
+  it('tells listeners it paused when drawing fails, and draws again on the next seek', () => {
+    const time = fakeClock();
+    let failing = false;
+    const drawn: number[] = [];
+    const controller = createPlaybackController(timeline, {
+      clock: time.clock,
+      apply: (state) => {
+        if (failing) throw new Error('draw failed');
+        drawn.push(state.frame);
+      },
+    });
+    const seen: [string, number][] = [];
+    controller.subscribe((s) => seen.push([s.status, s.frame]));
+    controller.play();
+    failing = true;
+    expect(() => time.advance(100)).toThrow('draw failed');
+    expect(seen.at(-1)).toEqual(['paused', 3]);
+    expect(time.pending.size).toBe(0);
+    failing = false;
+    // Same frame and status as now, but the picture on screen is still the old one.
+    controller.seek(3);
+    expect(drawn.at(-1)).toBe(3);
+  });
 });
 
 describe('determinism', () => {
