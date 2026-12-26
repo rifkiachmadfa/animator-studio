@@ -1,37 +1,27 @@
 # Claude Animator Studio (CAS)
 
-A browser-first, Claude-assisted 2D animation production system. Claude creates stories, character and scene specifications, storyboards, and validated production packages; a separate renderer converts approved packages into vertical MP4 videos.
+**Product direction:** CAS Studio — full browser-based animation production workspace, with a **2.5D visual pipeline**.
 
-## Project status
+CAS separates creative authoring, studio UI, deterministic scene playback, and video rendering. Claude Project creates a validated, declarative production package; CAS Studio manages projects and previews; the render service turns the package into MP4.
 
-**Foundation stage:** architecture, studio bible, horror-series bible, Claude Project instructions, production-package contract, example manifest/scene, and render-server API contract.
+## Architecture at a glance
 
-Character assets and the rendering engine are intentionally separate next milestones. Do not treat the sample character or sample scene as final production canon.
+- **Studio UI:** React + TypeScript + Vite.
+- **Scene runtime:** HTML/CSS/SVG + GSAP.
+- **2.5D system:** layered SVG/DOM planes, CSS perspective/transforms, parallax camera, depth ordering and lighting overlays.
+- **Effects:** PixiJS is an optional effects layer, not a dependency of every scene.
+- **Render:** Playwright + Chromium for deterministic frame capture; FFmpeg for video/audio muxing and encoding.
+- **Backend:** Node.js + TypeScript API; PostgreSQL metadata; Redis + BullMQ jobs; S3-compatible object storage.
+- **Package contract:** versioned JSON manifest + scene JSON + referenced assets. No uploaded executable scripts.
+
+## First output target
+
+1080×1920, 9:16, 30 fps, H.264 MP4, AAC audio. Runtime and codec settings are profile-driven.
 
 ## Repository map
 
-- `claude-project/` — instructions and knowledge files for Claude Project.
-- `studio-bible/` — shared universe and visual rules.
-- `cas-spec/` — production package contract and examples.
-- `render-server/` — renderer architecture and API contract.
-- `audit/` — source repository audit and architecture decisions.
-- `engine/` — future SVG/HTML/CSS/GSAP animation engine.
-- `characters/` — canonical character assets and metadata.
-- `schemas/` — JSON schemas for package validation.
-- `templates/` — reusable episode and scene templates.
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/REPOSITORY_STRUCTURE.md`](docs/REPOSITORY_STRUCTURE.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-## Workflow
+## Development status
 
-1. Keep canon, schemas, and templates in this repository.
-2. Upload the relevant Markdown and JSON files to Claude Project knowledge.
-3. Ask Claude to produce an episode package using `cas-spec/CAS_PRODUCTION_PACKAGE.md`.
-4. Validate the ZIP package on the render server.
-5. Render in an isolated worker and review the MP4 before publishing.
-
-## Output target
-
-Default delivery: 1080×1920, 9:16, 30 fps, H.264 video, AAC audio.
-
-## Safety
-
-Uploaded packages must be treated as untrusted input. The renderer must validate paths and schemas, isolate jobs, disable network access, and never execute uploaded scripts or shell commands on the host.
+This repository currently contains architecture, contracts, and scaffolding. It is **not yet a functioning renderer or finished editor**. Implement each milestone in the roadmap and keep the package contract backward-compatible.
