@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cas.studio/schemas/v1/1.0/render-profile.schema.json",
+  "title": "RenderProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "width",
+    "height",
+    "fps",
+    "container",
+    "video",
+    "audio",
+    "color"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "$ref": "common.schema.json#/$defs/schemaVersion"
+    },
+    "id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "width": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096
+    },
+    "height": {
+      "type": "integer",
+      "minimum": 16,
+      "maximum": 4096
+    },
+    "fps": {
+      "$ref": "common.schema.json#/$defs/fps"
+    },
+    "container": {
+      "const": "mp4"
+    },
+    "video": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "codec",
+        "pixelFormat",
+        "crf"
+      ],
+      "properties": {
+        "codec": {
+          "const": "h264"
+        },
+        "pixelFormat": {
+          "const": "yuv420p"
+        },
+        "crf": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 51
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "codec",
+        "bitrateKbps",
+        "sampleRate",
+        "channels"
+      ],
+      "properties": {
+        "codec": {
+          "const": "aac"
+        },
+        "bitrateKbps": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 320
+        },
+        "sampleRate": {
+          "const": 48000
+        },
+        "channels": {
+          "const": 2
+        }
+      }
+    },
+    "color": {
+      "const": "bt709"
+    }
+  }
+}

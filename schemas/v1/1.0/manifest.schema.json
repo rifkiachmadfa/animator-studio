@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cas.studio/schemas/v1/1.0/manifest.schema.json",
+  "title": "Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "packageId",
+    "packageVersion",
+    "title",
+    "language",
+    "fps",
+    "stage",
+    "renderProfile",
+    "assetIndex",
+    "scenes",
+    "characters"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "$ref": "common.schema.json#/$defs/schemaVersion"
+    },
+    "packageId": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "packageVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "language": {
+      "type": "string",
+      "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+    },
+    "fps": {
+      "$ref": "common.schema.json#/$defs/fps"
+    },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 4096
+        }
+      }
+    },
+    "renderProfile": {
+      "$ref": "common.schema.json#/$defs/path"
+    },
+    "assetIndex": {
+      "$ref": "common.schema.json#/$defs/path"
+    },
+    "scenes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "path"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "path": {
+            "$ref": "common.schema.json#/$defs/path"
+          },
+          "transitionIn": {
+            "$ref": "#/$defs/transition"
+          },
+          "transitionOut": {
+            "$ref": "#/$defs/transition"
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "path"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "path": {
+            "$ref": "common.schema.json#/$defs/path"
+          }
+        }
+      }
+    },
+    "audio": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/audioCue"
+      },
+      "minItems": 0,
+      "maxItems": 500
+    }
+  },
+  "$defs": {
+    "transition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "const": "cut"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "durationFrames"
+          ],
+          "properties": {
+            "type": {
+              "const": "fade"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

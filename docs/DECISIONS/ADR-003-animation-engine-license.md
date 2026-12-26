@@ -1,6 +1,6 @@
 # ADR-003: Animation Engine and GSAP License
 
-- Status: Open. Must be decided before Phase 2.
+- Status: Accepted (option B). Decided by the project owner for Phase 2.
 - Date: 2026-12-27
 
 ## Context
@@ -30,5 +30,5 @@ With GSAP, CAS would still need the channel, conflict and base-value rules, and 
 ## Recommendation
 B, placed in `@cas/scene-runtime` as `evaluate(scene, characters, frame) -> state`, with DOM application separate. If accepted, ADR-001 and `ARCHITECTURE.md` must be amended.
 
-## Until decided
-No GSAP dependency is added. The package contract does not depend on the outcome.
+## Decision
+Option B. CAS owns the frame evaluator in `@cas/scene-runtime`. No GSAP dependency. This amends the GSAP choice in ADR-001. The package contract is unchanged.

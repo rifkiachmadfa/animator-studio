@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cas.studio/schemas/v1/1.0/common.schema.json",
+  "title": "Common",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+    },
+    "path": {
+      "type": "string",
+      "maxLength": 180,
+      "pattern": "^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*){0,5}$"
+    },
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.0\\.(0|[1-9][0-9]*)$"
+    },
+    "coordinate": {
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000
+    },
+    "rotation": {
+      "type": "number",
+      "minimum": -36000,
+      "maximum": 36000
+    },
+    "scale": {
+      "type": "number",
+      "minimum": -100,
+      "maximum": 100
+    },
+    "unit": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "size": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 16384
+    },
+    "color": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$"
+    },
+    "opaqueColor": {
+      "type": "string",
+      "pattern": "^#[0-9a-fA-F]{6}([fF]{2})?$"
+    },
+    "startFrame": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "duration": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fps": {
+      "enum": [
+        24,
+        25,
+        30,
+        60
+      ]
+    },
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y"
+      ],
+      "properties": {
+        "x": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        }
+      }
+    },
+    "audioCue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "assetId",
+        "bus",
+        "startFrame",
+        "durationFrames"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "assetId": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "bus": {
+          "enum": [
+            "narration",
+            "music",
+            "sfx"
+          ]
+        },
+        "startFrame": {
+          "$ref": "common.schema.json#/$defs/startFrame"
+        },
+        "durationFrames": {
+          "$ref": "common.schema.json#/$defs/duration"
+        },
+        "trimStartFrames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gainDb": {
+          "type": "number",
+          "minimum": -60,
+          "maximum": 12
+        },
+        "fadeInFrames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fadeOutFrames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "loop": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

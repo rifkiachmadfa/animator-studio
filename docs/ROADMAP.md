@@ -14,7 +14,7 @@
 
 ## Phase 2 — Scene runtime
 - [ ] SVG/DOM stage and depth-plane renderer
-- [ ] GSAP cue/timeline engine with deterministic seek-to-time
+- [ ] CAS cue evaluator with deterministic seek-to-time
 - [ ] Camera parallax, depth sorting, light/atmosphere overlays
 - [ ] Character rig parts and expression state system
 - [ ] Browser preview harness

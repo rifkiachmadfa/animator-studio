@@ -1,0 +1,766 @@
+diff --git a/docs/PHASE_2_PROGRESS.md b/docs/PHASE_2_PROGRESS.md
+index c39f6a1..6608c20 100644
+--- a/docs/PHASE_2_PROGRESS.md
++++ b/docs/PHASE_2_PROGRESS.md
+@@ -1,7 +1,7 @@
+ # Phase 2 Progress
+ 
+-- Last completed subphase: **2A — Runtime Foundation**
+-- Next subphase: **2B — Animation Evaluator** (not started)
++- Last completed subphase: **2B — Animation Evaluator**
++- Next subphase: **2C — Scene Renderer** (not started). It needs the sample package first.
+ 
+ ## Phase 1 status (incomplete)
+ At the start of 2A (commit `dfc9e27`) the repository had the specification only. 2A added the part of Phase 1 it depends on.
+@@ -10,7 +10,7 @@ At the start of 2A (commit `dfc9e27`) the repository had the specification only.
+ |---|---|
+ | JSON Schemas 1.0 and generated types | Done, pending review |
+ | Schema, reference and timing checks | Done (partial validator) |
+-| Cue conflicts and `TIMING_ENDPOINT_NOT_SHOWN` | Missing |
++| Cue conflicts and `TIMING_ENDPOINT_NOT_SHOWN` | Done in 2B |
+ | ZIP inspection and limits | Missing |
+ | SVG allowlist, media signatures, WAV rules | Missing |
+ | Validation report envelope (`packageHash`, `stats`) | Missing |
+@@ -20,8 +20,14 @@ At the start of 2A (commit `dfc9e27`) the repository had the specification only.
+ - `@cas/contracts`: `validateDocuments`, `parseStrictJson`, types, precompiled validators.
+ - `@cas/scene-runtime`: `loadPackage`, runtime model, asset resolver with size and SHA-256 checks, `RuntimeError`, `PackageLoadError`.
+ 
+-## Not in 2A
+-Evaluator, easing, `RenderState`, transforms, fade alpha, renderer, playback, Studio UI.
++## 2B delivered
++- `@cas/contracts`: `expandCues`, `findCueConflicts`, shared by validator and runtime. New codes `TIMING_CUE_CONFLICT` (error) and `TIMING_ENDPOINT_NOT_SHOWN` (warning), both with pointer `/cues` and cue IDs in the message so that reports do not depend on cue order.
++- `@cas/scene-runtime`: `evaluate(scene, characters, frame) -> RenderState`, `ease`. Channels are expanded once at load (`RuntimeScene.channels`).
++- `RenderState` includes visible captions and the scene's fade alpha.
++- TEST_PLAN cases covered: C2 (rotation values), C4-C14. Pivot positions (C1, C2, C3) need transforms.
++
++## Not yet built
++Transforms and inherited opacity, renderer, playback, global-frame mapping, Studio UI.
+ 
+ ## Schema choices to approve
+ `PACKAGE_SPEC.md` leaves these open. The schemas chose:
+diff --git a/packages/contracts/README.md b/packages/contracts/README.md
+index d8e51fa..928e322 100644
+--- a/packages/contracts/README.md
++++ b/packages/contracts/README.md
+@@ -3,4 +3,4 @@
+ TypeScript types, JSON Schemas, ZIP package inspection and validation. This package is the canonical contract shared by Studio, API, worker and Claude-authored packages.
+ 
+ ## Current state
+-Types and precompiled validators are generated from `schemas/v1/1.0/` (`pnpm generate`). `validateDocuments` checks JSON documents, references and timing. ZIP inspection, SVG rules, media signatures, cue conflicts and the report envelope are not implemented. See `docs/PHASE_2_PROGRESS.md`.
++Types and precompiled validators are generated from `schemas/v1/1.0/` (`pnpm generate`). `validateDocuments` checks JSON documents, references, timing and cue conflicts. ZIP inspection, SVG rules, media signatures and the report envelope are not implemented. See `docs/PHASE_2_PROGRESS.md`.
+diff --git a/packages/contracts/src/channels.ts b/packages/contracts/src/channels.ts
+new file mode 100644
+index 0000000..ceb23b4
+--- /dev/null
++++ b/packages/contracts/src/channels.ts
+@@ -0,0 +1,118 @@
++/**
++ * Cue expansion into channels (PACKAGE_SPEC section 10.1).
++ * Shared by the validator and the evaluator so both apply the same rules.
++ */
++import type { Character, Cue, Scene } from './types.js';
++
++export type ChannelValue = number | boolean | string;
++export type Easing = Extract<Cue, { type: 'tween' }>['easing'];
++
++interface Span {
++  readonly cueId: string;
++  readonly startFrame: number;
++  /** Exclusive end of the occupied interval. */
++  readonly end: number;
++}
++export type ChannelCue =
++  | (Span & { readonly type: 'set'; readonly to: ChannelValue })
++  | (Span & { readonly type: 'tween'; readonly to: number; readonly easing: Easing });
++
++export type Channels = ReadonlyMap<string, readonly ChannelCue[]>;
++
++// IDs cannot contain ":" "/" or ".", so these keys are unambiguous.
++export const channelKey = {
++  camera: (property: string) => `camera.${property}`,
++  plane: (planeId: string, property: string) => `plane:${planeId}.${property}`,
++  element: (elementId: string, property: string) => `element:${elementId}.${property}`,
++  part: (elementId: string, partId: string, property: string) => `part:${elementId}/${partId}.${property}`,
++};
++
++export const POSE_PROPERTIES = ['x', 'y', 'rotation', 'scaleX', 'scaleY'] as const;
++export const REST_POSE = Object.freeze({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
++
++/** Own-property lookup: an ID such as "constructor" must not reach Object.prototype. */
++export function own<T>(record: { readonly [key: string]: T } | undefined, key: string): T | undefined {
++  return record && Object.hasOwn(record, key) ? record[key] : undefined;
++}
++
++/** Every part named by any pose, or by any expression. */
++export function partDomain(entries: { readonly [name: string]: object }): string[] {
++  return [...new Set(Object.values(entries).flatMap((entry) => Object.keys(entry)))].sort();
++}
++
++const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
++
++/**
++ * Returns each channel's cues sorted by startFrame. The order of `cues` has no effect.
++ * Cues with unresolved references are skipped; reference checks report them.
++ */
++export function expandCues(cues: Scene['cues'], characterOf: (elementId: string) => Character | undefined): Channels {
++  const channels = new Map<string, ChannelCue[]>();
++  const add = (key: string, cue: ChannelCue) => {
++    const list = channels.get(key);
++    if (list) list.push(cue);
++    else channels.set(key, [cue]);
++  };
++
++  for (const cue of cues) {
++    const { id: cueId, startFrame, target } = cue;
++    if (cue.type === 'pose') {
++      const elementId = cue.target.elementId;
++      const character = characterOf(elementId);
++      const pose = own(character?.poses, cue.pose);
++      if (!character || !pose) continue;
++      for (const partId of partDomain(character.poses)) {
++        const values = { ...REST_POSE, ...own(pose, partId) };
++        for (const property of POSE_PROPERTIES) {
++          add(channelKey.part(elementId, partId, property), {
++            type: 'tween', cueId, startFrame, end: startFrame + cue.durationFrames, to: values[property], easing: cue.easing,
++          });
++        }
++      }
++    } else if (cue.type === 'expression') {
++      const elementId = cue.target.elementId;
++      const character = characterOf(elementId);
++      const expression = own(character?.expressions, cue.expression);
++      if (!character || !expression) continue;
++      for (const partId of partDomain(character.expressions)) {
++        const variant = own(expression, partId) ?? character.parts.find((p) => p.id === partId)?.defaultVariant;
++        if (variant === undefined) continue;
++        add(channelKey.part(elementId, partId, 'variant'), { type: 'set', cueId, startFrame, end: startFrame + 1, to: variant });
++      }
++    } else {
++      const key =
++        'camera' in target ? channelKey.camera(cue.property)
++        : 'planeId' in target ? channelKey.plane(target.planeId, cue.property)
++        : 'partId' in target ? channelKey.part(target.elementId, target.partId, cue.property)
++        : channelKey.element(target.elementId, cue.property);
++      if (cue.type === 'set') add(key, { type: 'set', cueId, startFrame, end: startFrame + 1, to: cue.to });
++      else add(key, { type: 'tween', cueId, startFrame, end: startFrame + cue.durationFrames, to: cue.to, easing: cue.easing });
++    }
++  }
++
++  for (const list of channels.values()) list.sort((a, b) => a.startFrame - b.startFrame || compare(a.cueId, b.cueId));
++  return channels;
++}
++
++export interface CueConflict {
++  /** Cue ids in ascending order. */
++  readonly cueIds: readonly [string, string];
++  readonly channel: string;
++}
++
++/** Overlapping intervals on one channel (section 10.2). Each cue pair is reported once. */
++export function findCueConflicts(channels: Channels): CueConflict[] {
++  const found = new Map<string, CueConflict>();
++  for (const channel of [...channels.keys()].sort(compare)) {
++    const list = channels.get(channel)!;
++    for (let i = 1; i < list.length; i++) {
++      const previous = list[i - 1]!;
++      const next = list[i]!;
++      if (previous.end <= next.startFrame) continue;
++      const cueIds = [previous.cueId, next.cueId].sort(compare) as [string, string];
++      const key = cueIds.join('|');
++      if (!found.has(key)) found.set(key, { cueIds, channel });
++    }
++  }
++  return [...found.values()];
++}
+diff --git a/packages/contracts/src/index.ts b/packages/contracts/src/index.ts
+index 6c8e0ba..b598ebe 100644
+--- a/packages/contracts/src/index.ts
++++ b/packages/contracts/src/index.ts
+@@ -1,4 +1,5 @@
+ export * from './types.js';
+ export * from './issues.js';
++export * from './channels.js';
+ export { parseStrictJson, JsonError, MAX_JSON_BYTES } from './json.js';
+ export { validateDocuments, type DocumentValidation } from './validate.js';
+diff --git a/packages/contracts/src/semantics.ts b/packages/contracts/src/semantics.ts
+index 4e9166c..71d83b0 100644
+--- a/packages/contracts/src/semantics.ts
++++ b/packages/contracts/src/semantics.ts
+@@ -1,4 +1,5 @@
+ /** Cross-document rules (PACKAGE_SPEC sections 1, 3-7, 11-13). */
++import { expandCues, findCueConflicts } from './channels.js';
+ import type { IssueList } from './issues.js';
+ import type { AssetType, Character, PackageDocuments, Scene } from './types.js';
+ 
+@@ -190,6 +191,15 @@ export function checkSemantics(docs: PackageDocuments, files: ReadonlyMap<string
+       }
+     });
+ 
++    for (const { cueIds, channel } of findCueConflicts(expandCues(scene.cues, (id) => elementCharacters.get(id)))) {
++      issues.error('TIMING_CUE_CONFLICT', file, '/cues', `Cues "${cueIds[0]}" and "${cueIds[1]}" overlap on ${channel}`);
++    }
++    for (const cue of scene.cues) {
++      if ('durationFrames' in cue && cue.startFrame + cue.durationFrames === D) {
++        issues.warn('TIMING_ENDPOINT_NOT_SHOWN', file, '/cues', `Cue "${cue.id}" ends at the scene end; its target value is never shown`);
++      }
++    }
++
+     scene.captions.forEach((caption, i) => {
+       interval(caption, D, file, `/captions/${i}`);
+       asset(caption.fontAssetId, ['font'], file, `/captions/${i}/fontAssetId`);
+diff --git a/packages/scene-runtime/README.md b/packages/scene-runtime/README.md
+index 3028b48..eeb6582 100644
+--- a/packages/scene-runtime/README.md
++++ b/packages/scene-runtime/README.md
+@@ -2,12 +2,14 @@
+ 
+ Deterministic scene runtime. Uses a CAS-owned frame evaluator (ADR-003). Never executes package code.
+ 
+-Current state (Phase 2A): package loading, runtime model, asset resolution, errors. No evaluator or renderer yet.
++Current state (Phase 2B): package loading, runtime model, asset resolution, errors, frame evaluator. No renderer yet.
+ 
+ ```ts
+ const pkg = await loadPackage(files); // Map<path, Uint8Array>; throws PackageLoadError
+-pkg.scene('scene-001').startFrame;
++const state = evaluate(pkg.scene('scene-001'), pkg.characters, 12); // local frame
+ pkg.assets.resolve('torso-base', 'svg').bytes;
+ ```
+ 
+ `loadPackage` needs Web Crypto (Node 22, or a browser on HTTPS or localhost). Load trusted packages only: ZIP, SVG and media safety checks are not implemented.
++
++`evaluate` is a pure function returning plain data. Part transforms are offsets from rest, and part opacity is not yet multiplied down the hierarchy.
+diff --git a/packages/scene-runtime/src/errors.ts b/packages/scene-runtime/src/errors.ts
+index 8935093..720bece 100644
+--- a/packages/scene-runtime/src/errors.ts
++++ b/packages/scene-runtime/src/errors.ts
+@@ -1,6 +1,6 @@
+ import type { Issue } from '@cas/contracts';
+ 
+-export type RuntimeErrorCode = 'PACKAGE_INVALID' | 'ASSET_NOT_FOUND' | 'ASSET_TYPE' | 'SCENE_NOT_FOUND' | 'CHARACTER_NOT_FOUND';
++export type RuntimeErrorCode = 'PACKAGE_INVALID' | 'ASSET_NOT_FOUND' | 'ASSET_TYPE' | 'SCENE_NOT_FOUND' | 'CHARACTER_NOT_FOUND' | 'FRAME_OUT_OF_RANGE';
+ 
+ export class RuntimeError extends Error {
+   override readonly name: string = 'RuntimeError';
+diff --git a/packages/scene-runtime/src/evaluator/channel.ts b/packages/scene-runtime/src/evaluator/channel.ts
+new file mode 100644
+index 0000000..60e7958
+--- /dev/null
++++ b/packages/scene-runtime/src/evaluator/channel.ts
+@@ -0,0 +1,19 @@
++import type { ChannelCue, ChannelValue } from '@cas/contracts';
++import { ease } from './easing.js';
++
++/**
++ * value(channel, f) from PACKAGE_SPEC section 10.3. `cues` must be sorted and free of
++ * overlaps, which loading guarantees. The schema fixes each property's value type.
++ */
++export function channelValue<T extends ChannelValue>(base: T, cues: readonly ChannelCue[] | undefined, frame: number): T {
++  let value: ChannelValue = base;
++  for (const cue of cues ?? []) {
++    if (cue.startFrame > frame) break;
++    if (cue.type === 'set' || frame >= cue.end) value = cue.to;
++    else {
++      const from = value as number;
++      value = from + (cue.to - from) * ease(cue.easing, (frame - cue.startFrame) / (cue.end - cue.startFrame));
++    }
++  }
++  return value as T;
++}
+diff --git a/packages/scene-runtime/src/evaluator/easing.ts b/packages/scene-runtime/src/evaluator/easing.ts
+new file mode 100644
+index 0000000..ff7d8cf
+--- /dev/null
++++ b/packages/scene-runtime/src/evaluator/easing.ts
+@@ -0,0 +1,17 @@
++import type { Easing } from '@cas/contracts';
++
++/** PACKAGE_SPEC section 10.5. None overshoots. */
++const FUNCTIONS: Record<Easing, (t: number) => number> = {
++  linear: (t) => t,
++  'quad-in': (t) => t * t,
++  'quad-out': (t) => 1 - (1 - t) * (1 - t),
++  'quad-in-out': (t) => (t < 0.5 ? 2 * t * t : 1 - ((-2 * t + 2) * (-2 * t + 2)) / 2),
++  'cubic-in': (t) => t * t * t,
++  'cubic-out': (t) => 1 - (1 - t) * (1 - t) * (1 - t),
++  'cubic-in-out': (t) => (t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) * (-2 * t + 2) * (-2 * t + 2)) / 2),
++  'sine-in-out': (t) => -(Math.cos(Math.PI * t) - 1) / 2,
++};
++
++export function ease(easing: Easing, t: number): number {
++  return FUNCTIONS[easing](t);
++}
+diff --git a/packages/scene-runtime/src/evaluator/evaluate.ts b/packages/scene-runtime/src/evaluator/evaluate.ts
+new file mode 100644
+index 0000000..fe7a11e
+--- /dev/null
++++ b/packages/scene-runtime/src/evaluator/evaluate.ts
+@@ -0,0 +1,101 @@
++import { channelKey, own, REST_POSE, type ChannelValue, type SceneElement } from '@cas/contracts';
++import { RuntimeError } from '../errors.js';
++import type { RuntimeCharacter, RuntimeScene } from '../model.js';
++import { channelValue } from './channel.js';
++import type { ElementState, PartState, RenderState } from './render-state.js';
++
++type Read = <T extends ChannelValue>(key: string, base: T) => T;
++
++function fadeAlpha(scene: RuntimeScene, frame: number): number {
++  const { transitionIn, transitionOut, durationFrames: D } = scene;
++  if (transitionIn.type === 'fade' && frame < transitionIn.durationFrames) return 1 - frame / transitionIn.durationFrames;
++  if (transitionOut.type === 'fade') {
++    const n = transitionOut.durationFrames;
++    if (frame >= D - n) return (frame - (D - n) + 1) / n;
++  }
++  return 0;
++}
++
++function parts(element: Extract<SceneElement, { type: 'character' }>, character: RuntimeCharacter, read: Read): PartState[] {
++  const pose = element.pose === undefined ? undefined : own(character.data.poses, element.pose);
++  const expression = element.expression === undefined ? undefined : own(character.data.expressions, element.expression);
++  return character.drawOrder.map((part) => {
++    const base = { ...REST_POSE, ...own(pose, part.id) };
++    const value = <T extends ChannelValue>(property: string, fallback: T) => read(channelKey.part(element.id, part.id, property), fallback);
++    const variant = value('variant', own(expression, part.id) ?? part.defaultVariant);
++    return {
++      id: part.id,
++      parentId: part.parentId,
++      position: part.position,
++      pivot: part.pivot,
++      x: value('x', base.x),
++      y: value('y', base.y),
++      rotation: value('rotation', base.rotation),
++      scaleX: value('scaleX', base.scaleX),
++      scaleY: value('scaleY', base.scaleY),
++      opacity: value('opacity', 1),
++      variant,
++      assetId: own(part.variants, variant)!,
++    };
++  });
++}
++
++function elementState(element: SceneElement, characters: ReadonlyMap<string, RuntimeCharacter>, read: Read): ElementState {
++  const value = <T extends ChannelValue>(property: string, base: T) => read(channelKey.element(element.id, property), base);
++  const common = {
++    id: element.id,
++    x: value('x', element.x),
++    y: value('y', element.y),
++    rotation: value('rotation', element.rotation ?? 0),
++    scaleX: value('scaleX', element.scaleX ?? 1),
++    scaleY: value('scaleY', element.scaleY ?? 1),
++    opacity: value('opacity', element.opacity ?? 1),
++    visible: value('visible', element.visible ?? true),
++    anchorX: element.anchorX ?? 0.5,
++    anchorY: element.anchorY ?? (element.type === 'character' ? 1 : 0.5),
++  };
++  switch (element.type) {
++    case 'image':
++      return { ...common, type: 'image', assetId: element.assetId, width: element.width, height: element.height };
++    case 'fill':
++      return { ...common, type: 'fill', paint: element.paint, width: element.width, height: element.height };
++    case 'character': {
++      const character = characters.get(element.characterId);
++      if (!character) throw new RuntimeError('CHARACTER_NOT_FOUND', `Unknown character "${element.characterId}"`);
++      const { width, height } = character.data.canvas;
++      return { ...common, type: 'character', characterId: character.id, width, height, parts: parts(element, character, read) };
++    }
++  }
++}
++
++/**
++ * The state of one local frame. A pure function of its arguments: no clock, DOM or
++ * state from earlier calls, so frames can be evaluated in any order.
++ */
++export function evaluate(scene: RuntimeScene, characters: ReadonlyMap<string, RuntimeCharacter>, frame: number): RenderState {
++  if (!Number.isInteger(frame) || frame < 0 || frame >= scene.durationFrames) {
++    throw new RuntimeError('FRAME_OUT_OF_RANGE', `Frame ${frame} is not an integer in 0..${scene.durationFrames - 1} of "${scene.id}"`);
++  }
++  const read: Read = (key, base) => channelValue(base, scene.channels.get(key), frame);
++  const { data } = scene;
++  return {
++    sceneId: scene.id,
++    frame,
++    backgroundColor: data.backgroundColor,
++    camera: {
++      x: read(channelKey.camera('x'), data.camera.x),
++      y: read(channelKey.camera('y'), data.camera.y),
++      zoom: read(channelKey.camera('zoom'), data.camera.zoom),
++    },
++    planes: data.planes.map((plane) => ({
++      id: plane.id,
++      parallax: plane.parallax,
++      opacity: read(channelKey.plane(plane.id, 'opacity'), plane.opacity ?? 1),
++      blur: read(channelKey.plane(plane.id, 'blur'), plane.blur ?? 0),
++      blendMode: plane.blendMode ?? 'normal',
++      elements: plane.elements.map((element) => elementState(element, characters, read)),
++    })),
++    captions: data.captions.filter((c) => frame >= c.startFrame && frame < c.startFrame + c.durationFrames),
++    fadeAlpha: fadeAlpha(scene, frame),
++  };
++}
+diff --git a/packages/scene-runtime/src/evaluator/render-state.ts b/packages/scene-runtime/src/evaluator/render-state.ts
+new file mode 100644
+index 0000000..248dbe1
+--- /dev/null
++++ b/packages/scene-runtime/src/evaluator/render-state.ts
+@@ -0,0 +1,57 @@
++/**
++ * Evaluated values of one local frame: plain data, no DOM. Matrices and inherited
++ * opacity are derived by the renderer (PACKAGE_SPEC section 8).
++ */
++import type { Caption, Plane, SceneElement } from '@cas/contracts';
++
++export interface CameraState { x: number; y: number; zoom: number }
++
++export interface TransformState { x: number; y: number; rotation: number; scaleX: number; scaleY: number; opacity: number }
++
++export interface PartState extends TransformState {
++  /** x, y, rotation and scale are offsets from rest. opacity is the part's own value. */
++  id: string;
++  parentId: string | null;
++  position: Readonly<{ x: number; y: number }>;
++  pivot: Readonly<{ x: number; y: number }>;
++  variant: string;
++  assetId: string;
++}
++
++interface BaseElementState extends TransformState {
++  id: string;
++  visible: boolean;
++  anchorX: number;
++  anchorY: number;
++  /** For a character, its canvas size. */
++  width: number;
++  height: number;
++}
++
++export type ElementState =
++  | (BaseElementState & { type: 'image'; assetId: string })
++  | (BaseElementState & { type: 'fill'; paint: Readonly<Extract<SceneElement, { type: 'fill' }>['paint']> })
++  /** parts are in draw order, back to front. */
++  | (BaseElementState & { type: 'character'; characterId: string; parts: PartState[] });
++
++export interface PlaneState {
++  id: string;
++  parallax: number;
++  opacity: number;
++  blur: number;
++  blendMode: NonNullable<Plane['blendMode']>;
++  elements: ElementState[];
++}
++
++export interface RenderState {
++  sceneId: string;
++  /** Local frame. */
++  frame: number;
++  backgroundColor: string;
++  camera: CameraState;
++  planes: PlaneState[];
++  /** Captions visible on this frame, in draw order. */
++  captions: Readonly<Caption>[];
++  /** Black transition layer above everything (section 4). */
++  fadeAlpha: number;
++}
+diff --git a/packages/scene-runtime/src/index.ts b/packages/scene-runtime/src/index.ts
+index c114c18..25091e1 100644
+--- a/packages/scene-runtime/src/index.ts
++++ b/packages/scene-runtime/src/index.ts
+@@ -2,3 +2,6 @@ export { loadPackage, type PackageFiles } from './load.js';
+ export type { AssetResolver, ResolvedAsset } from './assets.js';
+ export type { ElementRef, RuntimeCharacter, RuntimePackage, RuntimeScene, Transition } from './model.js';
+ export { RuntimeError, PackageLoadError, type RuntimeErrorCode } from './errors.js';
++export { evaluate } from './evaluator/evaluate.js';
++export { ease } from './evaluator/easing.js';
++export type * from './evaluator/render-state.js';
+diff --git a/packages/scene-runtime/src/model.ts b/packages/scene-runtime/src/model.ts
+index b69eab3..85b483e 100644
+--- a/packages/scene-runtime/src/model.ts
++++ b/packages/scene-runtime/src/model.ts
+@@ -1,4 +1,4 @@
+-import type { Character, CharacterPart, Issue, Manifest, PackageDocuments, Plane, RenderProfile, Scene, SceneElement } from '@cas/contracts';
++import { expandCues, type Channels, type Character, type CharacterPart, Issue, Manifest, PackageDocuments, Plane, RenderProfile, Scene, SceneElement } from '@cas/contracts';
+ import type { AssetResolver } from './assets.js';
+ import { RuntimeError } from './errors.js';
+ 
+@@ -19,6 +19,8 @@ export interface RuntimeScene {
+   readonly transitionOut: Transition;
+   readonly data: Scene;
+   readonly elements: ReadonlyMap<string, ElementRef>;
++  /** Cues expanded and sorted per channel. */
++  readonly channels: Channels;
+ }
+ 
+ export interface RuntimeCharacter {
+@@ -73,9 +75,15 @@ function buildCharacter(data: Character): RuntimeCharacter {
+ /** Expects documents that already passed validateDocuments. */
+ export function buildModel(documents: PackageDocuments, assets: AssetResolver, warnings: readonly Issue[]): RuntimePackage {
+   const { manifest, renderProfile } = deepFreeze(documents);
++  const characters = new Map(documents.characters.map((c) => [c.id, buildCharacter(c)]));
+   let startFrame = 0;
+   const scenes = documents.scenes.map((data, index): RuntimeScene => {
+     const entry = manifest.scenes[index]!;
++    const elements = new Map(data.planes.flatMap((plane) => plane.elements.map((element) => [element.id, { plane, element }] as const)));
++    const channels = expandCues(data.cues, (id) => {
++      const element = elements.get(id)?.element;
++      return element?.type === 'character' ? characters.get(element.characterId)?.data : undefined;
++    });
+     const scene = Object.freeze({
+       id: data.id,
+       index,
+@@ -84,13 +92,13 @@ export function buildModel(documents: PackageDocuments, assets: AssetResolver, w
+       transitionIn: entry.transitionIn ?? { type: 'cut' as const },
+       transitionOut: entry.transitionOut ?? { type: 'cut' as const },
+       data,
+-      elements: new Map(data.planes.flatMap((plane) => plane.elements.map((element) => [element.id, { plane, element }] as const))),
++      elements,
++      channels,
+     });
+     startFrame += data.durationFrames;
+     return scene;
+   });
+   const sceneById = new Map(scenes.map((s) => [s.id, s]));
+-  const characters = new Map(documents.characters.map((c) => [c.id, buildCharacter(c)]));
+ 
+   return Object.freeze({
+     manifest,
+diff --git a/packages/scene-runtime/tests/evaluate.test.ts b/packages/scene-runtime/tests/evaluate.test.ts
+new file mode 100644
+index 0000000..30aa545
+--- /dev/null
++++ b/packages/scene-runtime/tests/evaluate.test.ts
+@@ -0,0 +1,237 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { ease, evaluate, loadPackage, PackageLoadError, type ElementState, type RenderState } from '../src/index.js';
++import { makeFiles, type Documents } from './fixture.js';
++
++const A = 'actor-scene-001';
++const camera = { camera: true };
++const element = { elementId: A };
++const part = (partId: string) => ({ elementId: A, partId });
++
++let serial = 0;
++const id = () => `cue-${String(++serial).padStart(3, '0')}`;
++const tween = (target: object, property: string, startFrame: number, durationFrames: number, to: number, easing = 'linear') =>
++  ({ id: id(), type: 'tween', target, property, startFrame, durationFrames, to, easing });
++const set = (target: object, property: string, startFrame: number, to: unknown) => ({ id: id(), type: 'set', target, property, startFrame, to });
++const pose = (name: string, startFrame: number, durationFrames: number, target: object = element) =>
++  ({ id: id(), type: 'pose', target, pose: name, startFrame, durationFrames, easing: 'linear' });
++const expression = (name: string, startFrame: number) => ({ id: id(), type: 'expression', target: element, expression: name, startFrame });
++
++/** scene-001 lasts 60 frames. */
++const load = (cues: object[], edit?: (d: Documents) => void) =>
++  loadPackage(makeFiles((d) => { d.scenes[0].cues = cues; edit?.(d); }));
++
++async function at(cues: object[], edit?: (d: Documents) => void) {
++  const pkg = await load(cues, edit);
++  return (frame: number) => evaluate(pkg.scene('scene-001'), pkg.characters, frame);
++}
++
++const actor = (s: RenderState, elementId = A): Extract<ElementState, { type: 'character' }> => {
++  const found = s.planes.flatMap((p) => p.elements).find((e) => e.id === elementId);
++  if (found?.type !== 'character') throw new Error('not a character');
++  return found;
++};
++const partOf = (s: RenderState, partId: string, elementId = A) => actor(s, elementId).parts.find((p) => p.id === partId)!;
++
++const errorCodes = async (cues: object[]) => {
++  const error = await load(cues).then(() => null, (e: unknown) => e);
++  if (error === null) return [];
++  expect(error).toBeInstanceOf(PackageLoadError);
++  return (error as PackageLoadError).issues.map((i) => i.code);
++};
++
++afterEach(() => { vi.restoreAllMocks(); });
++
++describe('easing (spec 10.5)', () => {
++  it.each([
++    ['linear', 0.25], ['quad-in', 0.0625], ['quad-out', 0.4375], ['quad-in-out', 0.125],
++    ['cubic-in', 0.015625], ['cubic-out', 0.578125], ['cubic-in-out', 0.0625], ['sine-in-out', (1 - Math.SQRT1_2) / 2],
++  ] as const)('%s', (name, quarter) => {
++    expect(ease(name, 0)).toBeCloseTo(0, 12);
++    expect(ease(name, 0.25)).toBeCloseTo(quarter, 12);
++    expect(ease(name, 1)).toBeCloseTo(1, 12);
++    let previous = 0;
++    for (let i = 0; i <= 100; i++) {
++      const v = ease(name, i / 100);
++      expect(v).toBeGreaterThanOrEqual(previous - 1e-12);
++      expect(v).toBeLessThanOrEqual(1 + 1e-12);
++      previous = v;
++    }
++  });
++});
++
++describe('tween and set', () => {
++  it('matches the example in spec 10.4', async () => {
++    const state = await at([tween(camera, 'x', 10, 10, 100), tween(camera, 'x', 20, 10, 50)], (d) => { d.scenes[0].camera.x = 0; });
++    expect([9, 10, 15, 20, 25, 30].map((f) => state(f).camera.x)).toEqual([0, 0, 50, 100, 75, 50]);
++    expect(state(59).camera.x).toBe(50);
++  });
++
++  it('applies easing between the previous value and the target', async () => {
++    const state = await at([tween(element, 'y', 0, 4, 1100, 'quad-in')]);
++    expect(actor(state(1)).y).toBeCloseTo(1500 - 400 / 16, 9);
++    expect(actor(state(4)).y).toBe(1100);
++  });
++
++  it('holds a set value and starts the next tween from it', async () => {
++    const state = await at([set(element, 'x', 5, 100), tween(element, 'x', 6, 10, 200)]);
++    expect([4, 5, 6, 11, 16].map((f) => actor(state(f)).x)).toEqual([300, 100, 100, 150, 200]);
++  });
++
++  it('shows a one-frame tween start, then its target', async () => {
++    const state = await at([tween(camera, 'zoom', 3, 1, 2)]);
++    expect([state(3).camera.zoom, state(4).camera.zoom]).toEqual([1, 2]);
++  });
++
++  it('never reaches the target of a tween ending at the scene end, and warns', async () => {
++    const pkg = await load([tween(camera, 'x', 50, 10, 640)]);
++    expect(pkg.warnings.map((w) => w.code)).toContain('TIMING_ENDPOINT_NOT_SHOWN');
++    expect(evaluate(pkg.scene('scene-001'), pkg.characters, 59).camera.x).toBeCloseTo(630, 9);
++  });
++
++  it('drives plane, visibility and part channels with their defaults', async () => {
++    const state = await at([
++      tween({ planeId: 'stage' }, 'opacity', 0, 10, 0), tween({ planeId: 'stage' }, 'blur', 0, 10, 20),
++      set(element, 'visible', 5, false), tween(part('head'), 'opacity', 0, 10, 0),
++    ]);
++    const s = state(5);
++    expect([s.planes[0]!.opacity, s.planes[0]!.blur, actor(s).visible, partOf(s, 'head').opacity]).toEqual([0.5, 10, false, 0.5]);
++    expect(actor(state(4)).visible).toBe(true);
++    expect([actor(s).anchorX, actor(s).anchorY, actor(s).width, actor(s).height]).toEqual([0.5, 1, 200, 400]);
++  });
++});
++
++describe('pose and expression', () => {
++  it('tweens the pose domain (TEST_PLAN C2) and only that domain', async () => {
++    const state = await at([pose('wave', 0, 10), tween(part('head'), 'rotation', 0, 10, 30)]);
++    expect(partOf(state(5), 'arm').rotation).toBe(-60);
++    expect(partOf(state(10), 'arm').rotation).toBe(-120);
++    expect(partOf(state(10), 'head').rotation).toBe(30);
++  });
++
++  it('returns omitted domain values to rest', async () => {
++    const state = await at([pose('neutral', 10, 10)], (d) => { d.scenes[0].planes[0].elements[0].pose = 'wave'; });
++    expect([0, 15, 20].map((f) => partOf(state(f), 'arm').rotation)).toEqual([-120, -60, 0]);
++  });
++
++  it('changes and restores expression variants (C7), leaving other parts alone (C9)', async () => {
++    const state = await at([set(part('hand'), 'variant', 0, 'fist'), expression('scared', 10), expression('calm', 20)]);
++    const variants = (f: number) => ['mouth', 'eyes', 'hand'].map((p) => partOf(state(f), p).variant);
++    expect(variants(9)).toEqual(['normal', 'normal', 'fist']);
++    expect(variants(10)).toEqual(['open', 'wide', 'fist']);
++    expect(variants(20)).toEqual(['normal', 'normal', 'fist']);
++    expect(partOf(state(10), 'mouth').assetId).toBe('mouth-open');
++  });
++
++  it('uses default variants without cues (C6), in draw order (C5)', async () => {
++    const parts = actor((await at([]))(0)).parts;
++    expect(parts.map((p) => p.id)).toEqual(['arm', 'hand', 'torso', 'head', 'mouth', 'eyes']);
++    expect(parts.map((p) => p.variant)).toEqual(['base', 'open', 'base', 'base', 'normal', 'normal']);
++  });
++
++  it('keeps two instances of one character independent (C4)', async () => {
++    const state = await at([pose('wave', 0, 10)], (d) => {
++      d.scenes[0].planes[0].elements.push({ id: 'other', type: 'character', characterId: 'test-mannequin', x: 800, y: 1500, scaleX: -1 });
++    });
++    expect(partOf(state(10), 'arm', 'other').rotation).toBe(0);
++    expect(actor(state(10), 'other').scaleX).toBe(-1);
++  });
++
++  it('treats IDs that match Object.prototype members as ordinary names', async () => {
++    const state = await at([pose('wave', 0, 10)], (d) => {
++      d.character.parts.find((p: { id: string }) => p.id === 'hand').id = 'constructor';
++    });
++    expect(partOf(state(5), 'constructor')).toMatchObject({ x: 0, rotation: 0, variant: 'open' });
++  });
++});
++
++describe('cue conflicts (spec 10.2)', () => {
++  const conflict = ['TIMING_CUE_CONFLICT'];
++  it.each<[string, () => object[], string[]]>([
++    ['overlapping tweens', () => [tween(camera, 'x', 0, 10, 1), tween(camera, 'x', 9, 5, 2)], conflict],
++    ['touching tweens', () => [tween(camera, 'x', 0, 10, 1), tween(camera, 'x', 10, 5, 2)], []],
++    ['set inside a tween', () => [tween(element, 'x', 0, 10, 1), set(element, 'x', 5, 2)], conflict],
++    ['two sets on one frame', () => [set(element, 'x', 5, 1), set(element, 'x', 5, 2)], conflict],
++    ['different channels', () => [tween(camera, 'x', 0, 10, 1), tween(camera, 'y', 0, 10, 1)], []],
++    ['C8 pose and expression', () => [pose('wave', 0, 10), expression('scared', 0)], []],
++    ['C10 pose and head tween', () => [pose('wave', 0, 10), tween(part('head'), 'rotation', 0, 10, 5)], []],
++    ['C11 pose and arm tween', () => [pose('wave', 0, 10), tween(part('arm'), 'rotation', 5, 10, 5)], conflict],
++    ['C12 expression and set', () => [expression('scared', 3), set(part('mouth'), 'variant', 3, 'open')], conflict],
++    ['C13 overlapping poses', () => [pose('wave', 0, 10), pose('neutral', 5, 10)], conflict],
++    ['C13 touching poses', () => [pose('wave', 0, 10), pose('neutral', 10, 10)], []],
++  ])('%s', async (_name, cues, expected) => {
++    expect(await errorCodes(cues())).toEqual(expected);
++  });
++
++  it('reports the same conflict for any cue order (C14)', async () => {
++    const cues = [pose('wave', 0, 10), pose('neutral', 5, 10)];
++    const messages = async (list: object[]) =>
++      load(list).then(() => [], (e: PackageLoadError) => e.issues.map((i) => i.message));
++    expect(await messages([...cues].reverse())).toEqual(await messages(cues));
++  });
++});
++
++describe('frames and determinism', () => {
++  const cues = () => [
++    tween(camera, 'zoom', 0, 40, 2, 'sine-in-out'), tween(element, 'x', 5, 20, 700, 'cubic-in-out'),
++    pose('wave', 10, 10), expression('scared', 15), pose('neutral', 30, 10),
++  ];
++  const frames = Array.from({ length: 60 }, (_, f) => f);
++
++  it('gives identical states forward, backward, shuffled and from a fresh load', async () => {
++    const list = cues();
++    const state = await at(list);
++    const fresh = await at([...list].reverse());
++    const forward = frames.map(state);
++    expect([...frames].reverse().map(state).reverse()).toEqual(forward);
++    for (const f of frames.map((i) => (i * 37) % 60)) {
++      expect(state(f)).toEqual(forward[f]);
++      expect(fresh(f)).toEqual(forward[f]);
++    }
++  });
++
++  it('does not read a clock or random source', async () => {
++    const state = await at(cues());
++    const fail = () => { throw new Error('nondeterministic source'); };
++    vi.spyOn(Date, 'now').mockImplementation(fail);
++    vi.spyOn(performance, 'now').mockImplementation(fail);
++    vi.spyOn(Math, 'random').mockImplementation(fail);
++    expect(() => frames.forEach(state)).not.toThrow();
++  });
++
++  it('is unaffected when a caller mutates a returned state', async () => {
++    const state = await at(cues());
++    const first = state(12);
++    const copy = structuredClone(first);
++    first.camera.x = -1;
++    actor(first).parts.length = 0;
++    expect(state(12)).toEqual(copy);
++  });
++
++  it.each([-1, 60, 1.5, Number.NaN, Infinity])('rejects frame %s', async (frame) => {
++    const state = await at([]);
++    expect(() => state(frame)).toThrow(expect.objectContaining({ code: 'FRAME_OUT_OF_RANGE' }));
++  });
++});
++
++describe('captions and fades', () => {
++  it('lists captions only inside their half-open interval', async () => {
++    const state = await at([], (d) => {
++      const path = 'fonts/test.woff2';
++      // Bytes are not a real font: media signatures are not checked yet.
++      d.media[path] = 'x';
++      d.assetIndex.assets.push({ id: 'font', type: 'font', path, bytes: 1, sha256: '2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881' });
++      d.scenes[0].captions = [{ id: 'c1', startFrame: 10, durationFrames: 5, text: 'Halo', fontAssetId: 'font', fontSize: 48, color: '#ffffff', y: 1400 }];
++    });
++    expect([9, 10, 14, 15].map((f) => state(f).captions.length)).toEqual([0, 1, 1, 0]);
++  });
++
++  it('computes fade-in and fade-out alpha (spec section 4)', async () => {
++    const state = await at([], (d) => { d.manifest.scenes[0].transitionOut = { type: 'fade', durationFrames: 4 }; });
++    expect([0, 1, 4, 5, 55, 56, 59].map((f) => state(f).fadeAlpha)).toEqual([1, 0.8, expect.closeTo(0.2, 12), 0, 0, 0.25, 1]);
++  });
++
++  it('is black on the only frame of a one-frame fade', async () => {
++    const state = await at([], (d) => { d.manifest.scenes[0].transitionIn = { type: 'fade', durationFrames: 1 }; });
++    expect([state(0).fadeAlpha, state(1).fadeAlpha]).toEqual([1, 0]);
++  });
++});

@@ -1,0 +1,206 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cas.studio/schemas/v1/1.0/character.schema.json",
+  "title": "Character",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "name",
+    "designVersion",
+    "status",
+    "canvas",
+    "parts",
+    "anchors",
+    "expressions",
+    "poses"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "$ref": "common.schema.json#/$defs/schemaVersion"
+    },
+    "id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "designVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "approved",
+        "test-fixture"
+      ]
+    },
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "height": {
+          "$ref": "common.schema.json#/$defs/size"
+        }
+      }
+    },
+    "parts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "parentId",
+          "position",
+          "pivot",
+          "drawOrder",
+          "variants",
+          "defaultVariant"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "parentId": {
+            "anyOf": [
+              {
+                "$ref": "common.schema.json#/$defs/id"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "position": {
+            "$ref": "common.schema.json#/$defs/point"
+          },
+          "pivot": {
+            "$ref": "common.schema.json#/$defs/point"
+          },
+          "drawOrder": {
+            "type": "integer"
+          },
+          "variants": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "additionalProperties": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "minProperties": 1
+          },
+          "defaultVariant": {
+            "$ref": "common.schema.json#/$defs/id"
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 100
+    },
+    "anchors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "partId",
+          "x",
+          "y"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "partId": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "x": {
+            "$ref": "common.schema.json#/$defs/coordinate"
+          },
+          "y": {
+            "$ref": "common.schema.json#/$defs/coordinate"
+          }
+        }
+      }
+    },
+    "expressions": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/id"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "additionalProperties": {
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      }
+    },
+    "poses": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/id"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "additionalProperties": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [],
+          "properties": {
+            "x": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "y": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "rotation": {
+              "$ref": "common.schema.json#/$defs/rotation"
+            },
+            "scaleX": {
+              "$ref": "common.schema.json#/$defs/scale"
+            },
+            "scaleY": {
+              "$ref": "common.schema.json#/$defs/scale"
+            }
+          }
+        }
+      }
+    },
+    "voice": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "usageNotes": {
+      "type": "string",
+      "maxLength": 2000
+    },
+    "palette": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/color"
+      },
+      "minItems": 0,
+      "maxItems": 64
+    }
+  }
+}

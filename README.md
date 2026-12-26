@@ -7,7 +7,7 @@ CAS separates creative authoring, studio UI, deterministic scene playback, and v
 ## Architecture at a glance
 
 - **Studio UI:** React + TypeScript + Vite.
-- **Scene runtime:** HTML/CSS/SVG + GSAP.
+- **Scene runtime:** HTML/CSS/SVG with a CAS-owned frame evaluator (ADR-003).
 - **2.5D system:** layered SVG/DOM planes, CSS perspective/transforms, parallax camera, depth ordering and lighting overlays.
 - **Effects:** PixiJS is an optional effects layer, not a dependency of every scene.
 - **Render:** Playwright + Chromium for deterministic frame capture; FFmpeg for video/audio muxing and encoding.

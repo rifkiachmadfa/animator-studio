@@ -8,7 +8,7 @@ animator-studio/
 │   └── render-worker/          # Isolated Playwright + FFmpeg worker
 ├── packages/
 │   ├── contracts/              # JSON Schemas, TS types, package validation
-│   ├── scene-runtime/           # DOM/SVG stage, GSAP timeline, camera/depth
+│   ├── scene-runtime/           # DOM/SVG stage, frame evaluator, camera/depth
 │   ├── effects-pixi/            # Optional PixiJS effects adapter
 │   ├── render-adapter/          # Browser capture abstraction; HyperFrames POC adapter
 │   ├── ui/                      # Shared UI primitives

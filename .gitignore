@@ -13,3 +13,4 @@ test-results/
 *.mov
 *.log
 .DS_Store
+packages/contracts/src/generated/

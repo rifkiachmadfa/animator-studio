@@ -9,7 +9,7 @@ Claude produces scripts, shot lists, character/asset specifications, narration a
 The browser application handles projects, episode/scene navigation, asset library, package import/validation, storyboard, scene preview, timeline/cue editing, render profiles, job queue and downloads. It does not encode final video in the browser.
 
 ### C. Scene runtime — shared rendering package
-A deterministic runtime reads validated scene data and mounts scene layers. GSAP controls timeline animation. SVG/HTML/CSS are the default rendering primitives. The 2.5D stage uses depth planes, CSS perspective, transforms, parallax and lighting overlays.
+A deterministic runtime reads validated scene data and mounts scene layers. A CAS-owned evaluator computes each frame (ADR-003). SVG/HTML/CSS are the default rendering primitives. The 2.5D stage uses depth planes, CSS perspective, transforms, parallax and lighting overlays.
 
 ### D. Render service — API + worker
 The API accepts package uploads, validates them, stores immutable package versions, creates render jobs and reports status. BullMQ/Redis dispatches jobs. Workers run isolated Chromium/Playwright rendering, then FFmpeg encoding and audio muxing.
@@ -22,7 +22,7 @@ The API accepts package uploads, validates them, stores immutable package versio
 | UI styling | Tailwind CSS + accessible component primitives | Consistent editor/dashboard UI |
 | Scene model | Versioned JSON Schema | Safe, tool-neutral contract for Claude and renderer |
 | 2D assets | SVG, PNG, WebP, audio | Crisp scalable characters and efficient media |
-| Animation | GSAP | Timeline, sequencing, easing and cue orchestration |
+| Animation | CAS frame evaluator (ADR-003) | Deterministic cue evaluation per integer frame |
 | 2.5D stage | CSS 3D transforms + layered DOM/SVG | Depth without a full 3D engine requirement |
 | Advanced effects | PixiJS (optional adapter) | Particles, filters and GPU effects when justified |
 | Preview/render browser | Playwright + pinned Chromium | Automated browser control and reproducible capture |

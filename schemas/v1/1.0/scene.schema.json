@@ -1,0 +1,2446 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cas.studio/schemas/v1/1.0/scene.schema.json",
+  "title": "Scene",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "id",
+    "durationFrames",
+    "backgroundColor",
+    "camera",
+    "planes",
+    "cues",
+    "captions",
+    "audio"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "$ref": "common.schema.json#/$defs/schemaVersion"
+    },
+    "id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "durationFrames": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 36000
+    },
+    "backgroundColor": {
+      "$ref": "common.schema.json#/$defs/opaqueColor"
+    },
+    "camera": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "zoom"
+      ],
+      "properties": {
+        "x": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        },
+        "zoom": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 4
+        }
+      }
+    },
+    "planes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "role",
+          "parallax",
+          "elements"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "role": {
+            "enum": [
+              "background",
+              "far",
+              "mid",
+              "character",
+              "foreground",
+              "overlay"
+            ]
+          },
+          "parallax": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2
+          },
+          "blur": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 64
+          },
+          "opacity": {
+            "$ref": "common.schema.json#/$defs/unit"
+          },
+          "blendMode": {
+            "enum": [
+              "normal",
+              "multiply",
+              "screen"
+            ]
+          },
+          "elements": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/imageElement"
+                },
+                {
+                  "$ref": "#/$defs/characterElement"
+                },
+                {
+                  "$ref": "#/$defs/fillElement"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "cues": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/cue"
+      },
+      "minItems": 0,
+      "maxItems": 2000
+    },
+    "captions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "startFrame",
+          "durationFrames",
+          "text",
+          "fontAssetId",
+          "fontSize",
+          "color",
+          "y"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "startFrame": {
+            "$ref": "common.schema.json#/$defs/startFrame"
+          },
+          "durationFrames": {
+            "$ref": "common.schema.json#/$defs/duration"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[^\\n]*(\\n[^\\n]*){0,5}$"
+          },
+          "fontAssetId": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "fontSize": {
+            "type": "number",
+            "minimum": 8,
+            "maximum": 512
+          },
+          "color": {
+            "$ref": "common.schema.json#/$defs/color"
+          },
+          "outlineColor": {
+            "$ref": "common.schema.json#/$defs/color"
+          },
+          "y": {
+            "$ref": "common.schema.json#/$defs/coordinate"
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 200
+    },
+    "audio": {
+      "type": "array",
+      "items": {
+        "$ref": "common.schema.json#/$defs/audioCue"
+      },
+      "minItems": 0,
+      "maxItems": 500
+    }
+  },
+  "$defs": {
+    "paint": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "color"
+          ],
+          "properties": {
+            "type": {
+              "const": "solid"
+            },
+            "color": {
+              "$ref": "common.schema.json#/$defs/color"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "from",
+            "to",
+            "stops"
+          ],
+          "properties": {
+            "type": {
+              "const": "linear"
+            },
+            "from": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "x",
+                "y"
+              ],
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": -10,
+                  "maximum": 10
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -10,
+                  "maximum": 10
+                }
+              }
+            },
+            "to": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "x",
+                "y"
+              ],
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": -10,
+                  "maximum": 10
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -10,
+                  "maximum": 10
+                }
+              }
+            },
+            "stops": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "offset",
+                  "color"
+                ],
+                "properties": {
+                  "offset": {
+                    "$ref": "common.schema.json#/$defs/unit"
+                  },
+                  "color": {
+                    "$ref": "common.schema.json#/$defs/color"
+                  }
+                }
+              },
+              "minItems": 2,
+              "maxItems": 8
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "center",
+            "radiusX",
+            "radiusY",
+            "stops"
+          ],
+          "properties": {
+            "type": {
+              "const": "radial"
+            },
+            "center": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "x",
+                "y"
+              ],
+              "properties": {
+                "x": {
+                  "type": "number",
+                  "minimum": -10,
+                  "maximum": 10
+                },
+                "y": {
+                  "type": "number",
+                  "minimum": -10,
+                  "maximum": 10
+                }
+              }
+            },
+            "radiusX": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 10
+            },
+            "radiusY": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 10
+            },
+            "stops": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "offset",
+                  "color"
+                ],
+                "properties": {
+                  "offset": {
+                    "$ref": "common.schema.json#/$defs/unit"
+                  },
+                  "color": {
+                    "$ref": "common.schema.json#/$defs/color"
+                  }
+                }
+              },
+              "minItems": 2,
+              "maxItems": 8
+            }
+          }
+        }
+      ]
+    },
+    "imageElement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "x",
+        "y",
+        "type",
+        "assetId",
+        "width",
+        "height"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "x": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        },
+        "rotation": {
+          "$ref": "common.schema.json#/$defs/rotation"
+        },
+        "scaleX": {
+          "$ref": "common.schema.json#/$defs/scale"
+        },
+        "scaleY": {
+          "$ref": "common.schema.json#/$defs/scale"
+        },
+        "opacity": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "anchorX": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "anchorY": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "type": {
+          "const": "image"
+        },
+        "assetId": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "width": {
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "height": {
+          "$ref": "common.schema.json#/$defs/size"
+        }
+      },
+      "title": "ImageElement"
+    },
+    "characterElement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "x",
+        "y",
+        "type",
+        "characterId"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "x": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        },
+        "rotation": {
+          "$ref": "common.schema.json#/$defs/rotation"
+        },
+        "scaleX": {
+          "$ref": "common.schema.json#/$defs/scale"
+        },
+        "scaleY": {
+          "$ref": "common.schema.json#/$defs/scale"
+        },
+        "opacity": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "anchorX": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "anchorY": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "type": {
+          "const": "character"
+        },
+        "characterId": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "pose": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "expression": {
+          "$ref": "common.schema.json#/$defs/id"
+        }
+      },
+      "title": "CharacterElement"
+    },
+    "fillElement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "x",
+        "y",
+        "type",
+        "width",
+        "height",
+        "paint"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "common.schema.json#/$defs/id"
+        },
+        "x": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        },
+        "y": {
+          "$ref": "common.schema.json#/$defs/coordinate"
+        },
+        "rotation": {
+          "$ref": "common.schema.json#/$defs/rotation"
+        },
+        "scaleX": {
+          "$ref": "common.schema.json#/$defs/scale"
+        },
+        "scaleY": {
+          "$ref": "common.schema.json#/$defs/scale"
+        },
+        "opacity": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "anchorX": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "anchorY": {
+          "$ref": "common.schema.json#/$defs/unit"
+        },
+        "type": {
+          "const": "fill"
+        },
+        "width": {
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "height": {
+          "$ref": "common.schema.json#/$defs/size"
+        },
+        "paint": {
+          "$ref": "#/$defs/paint"
+        }
+      },
+      "title": "FillElement"
+    },
+    "cue": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "camera"
+              ],
+              "properties": {
+                "camera": {
+                  "const": true
+                }
+              }
+            },
+            "property": {
+              "const": "x"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "camera"
+              ],
+              "properties": {
+                "camera": {
+                  "const": true
+                }
+              }
+            },
+            "property": {
+              "const": "x"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "camera"
+              ],
+              "properties": {
+                "camera": {
+                  "const": true
+                }
+              }
+            },
+            "property": {
+              "const": "y"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "camera"
+              ],
+              "properties": {
+                "camera": {
+                  "const": true
+                }
+              }
+            },
+            "property": {
+              "const": "y"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "camera"
+              ],
+              "properties": {
+                "camera": {
+                  "const": true
+                }
+              }
+            },
+            "property": {
+              "const": "zoom"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 4
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "camera"
+              ],
+              "properties": {
+                "camera": {
+                  "const": true
+                }
+              }
+            },
+            "property": {
+              "const": "zoom"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 4
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "planeId"
+              ],
+              "properties": {
+                "planeId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "opacity"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/unit"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "planeId"
+              ],
+              "properties": {
+                "planeId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "opacity"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/unit"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "planeId"
+              ],
+              "properties": {
+                "planeId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "blur"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "planeId"
+              ],
+              "properties": {
+                "planeId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "blur"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "x"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "x"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "y"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "y"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "rotation"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/rotation"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "rotation"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/rotation"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "scaleX"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/scale"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "scaleX"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/scale"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "scaleY"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/scale"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "scaleY"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/scale"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "opacity"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/unit"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "opacity"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/unit"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "visible"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "x"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "x"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "y"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "y"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/coordinate"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "rotation"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/rotation"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "rotation"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/rotation"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "scaleX"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/scale"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "scaleX"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/scale"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "scaleY"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/scale"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "scaleY"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/scale"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "opacity"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/unit"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "opacity"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/unit"
+            },
+            "type": {
+              "const": "tween"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "target",
+            "property",
+            "startFrame",
+            "to",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId",
+                "partId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                },
+                "partId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "property": {
+              "const": "variant"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "to": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "type": {
+              "const": "set"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "target",
+            "pose",
+            "startFrame",
+            "durationFrames",
+            "easing"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "type": {
+              "const": "pose"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "pose": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            },
+            "durationFrames": {
+              "$ref": "common.schema.json#/$defs/duration"
+            },
+            "easing": {
+              "enum": [
+                "linear",
+                "quad-in",
+                "quad-out",
+                "quad-in-out",
+                "cubic-in",
+                "cubic-out",
+                "cubic-in-out",
+                "sine-in-out"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "type",
+            "target",
+            "expression",
+            "startFrame"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "type": {
+              "const": "expression"
+            },
+            "target": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "elementId"
+              ],
+              "properties": {
+                "elementId": {
+                  "$ref": "common.schema.json#/$defs/id"
+                }
+              }
+            },
+            "expression": {
+              "$ref": "common.schema.json#/$defs/id"
+            },
+            "startFrame": {
+              "$ref": "common.schema.json#/$defs/startFrame"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
