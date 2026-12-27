@@ -147,6 +147,9 @@ WOFF2 and `cmap` reading is tested in `tests/fonts.test.ts`.
 ## SFX library (A6)
 Not automated yet: catalog parsing and search, asset verification, license policy, preview, placement and packaging.
 
+## Horror Intelligence (A7)
+Not automated yet: intensity and context rules, determinism, trigger rule, density and narration protection, review decisions, brief parsing.
+
 ## Visual regression cases
 
 | ID | Subject | Check |

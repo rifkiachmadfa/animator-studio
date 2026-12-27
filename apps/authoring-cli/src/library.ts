@@ -3,7 +3,11 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAX_WAV_BYTES } from '@cas/audio';
-import { inspectSfx, parseSfxCatalog, searchSfx, verifySfx, SfxError, type SfxCatalog, type SfxFilter, type SfxStorage } from '@cas/authoring';
+import {
+  buildPackage, inspectSfx, parseSfxCatalog, searchSfx, suggestSfx, verifySfx, SfxError,
+  type BuildInput, type SfxCatalog, type SfxFilter, type SfxStorage,
+} from '@cas/authoring';
+import type { HorrorSettings } from './project.js';
 
 export const DEFAULT_LIBRARY = fileURLToPath(new URL('../../../production/sfx-library/', import.meta.url));
 
@@ -55,4 +59,43 @@ export async function sfxCommand(command: string | undefined, folder: string, fi
   }
   for (const problem of problems) console.error(problem);
   return true;
+}
+
+/**
+ * Prints proposals over the project as it would be built. Nothing is written: to accept one,
+ * copy its `sfx` entry into cas.project.json; to reject it, list its id in rejectedSuggestions.
+ */
+export async function suggest(input: BuildInput, horror: HorrorSettings, folder: string): Promise<void> {
+  const { files } = await buildPackage(input);
+  const { catalog, storage } = await openLibrary(folder);
+  const usable = [];
+  for (const sound of catalog.sounds) {
+    try {
+      await verifySfx(sound, await storage.read(sound.file));
+      usable.push(sound);
+    } catch (e) {
+      console.error(`${sound.assetId} v${sound.version} is not used: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const result = await suggestSfx(files, {
+    briefs: horror.briefs, sounds: usable, decidedIds: new Set(horror.rejected),
+    ...(horror.seed === undefined ? {} : { seed: horror.seed }),
+  });
+  console.log(JSON.stringify({
+    rulesVersion: result.rulesVersion,
+    libraryVersion: catalog.libraryVersion,
+    scenes: result.analyses.map((a) => ({
+      sceneId: a.sceneId, intensity: a.intensitySet ? a.intensity : null, contexts: a.contexts.map((c) => c.kind),
+      events: a.events.map((e) => ({ key: e.key, kind: e.kind, frame: e.frame, trigger: e.trigger })), notes: a.notes,
+    })),
+    suggestions: result.recommendations.map((r) => ({
+      id: r.id, relevance: r.relevance, reasons: r.reasons,
+      sfx: {
+        id: r.id, sceneId: r.sceneId, sound: r.soundId, version: r.version, startFrame: r.startFrame,
+        ...(r.untilSceneEnd ? {} : { durationFrames: r.durationFrames }),
+        gainDb: r.gainDb, fadeInFrames: r.fadeInFrames, fadeOutFrames: r.fadeOutFrames, loop: r.loop,
+      },
+    })),
+    skipped: result.skipped,
+  }, null, 2));
 }

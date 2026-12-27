@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { AuthoringError, buildPackage, planBuild, type BuildInput, type PackageFiles } from '@cas/authoring';
 import { approvedCaptions, makeCaptions, transcribe } from './captions.js';
-import { DEFAULT_LIBRARY, sfxCommand } from './library.js';
+import { DEFAULT_LIBRARY, sfxCommand, suggest } from './library.js';
 import { readProject } from './project.js';
 
 async function exists(path: string): Promise<boolean> {
@@ -52,12 +52,13 @@ async function write(root: string, input: BuildInput): Promise<void> {
 const USAGE = `Usage:
   cas-authoring plan <project>
   cas-authoring build <project>
+  cas-authoring suggest <project>
   cas-authoring transcribe <project> <sceneId> [--language id|en|auto] [--whisper <whisper-cli>] [--model <ggml file>]
   cas-authoring captions <project> <sceneId> [--replace-manual]
   cas-authoring sfx list [--query <text>] [--category <id>] [--tag <tag>]
   cas-authoring sfx check
   cas-authoring sfx inspect <file.wav>
-Option for plan, build and sfx: --library <folder> (default: production/sfx-library)`;
+Option for plan, build, suggest and sfx: --library <folder> (default: production/sfx-library)`;
 
 try {
   const { positionals, values } = parseArgs({
@@ -80,12 +81,12 @@ try {
       console.error(USAGE);
       process.exitCode = 2;
     }
-  } else if (!folder || !['plan', 'build', 'transcribe', 'captions'].includes(command ?? '') || (needsScene && !sceneId)
+  } else if (!folder || !['plan', 'build', 'suggest', 'transcribe', 'captions'].includes(command ?? '') || (needsScene && !sceneId)
     || (language !== 'id' && language !== 'en' && language !== 'auto')) {
     console.error(USAGE);
     process.exitCode = 2;
   } else {
-    const { root, input } = await readProject(resolve(here, folder), library);
+    const { root, input, horror } = await readProject(resolve(here, folder), library);
     if (command === 'transcribe') {
       const at = (path: string | undefined) => (path ? resolve(here, path) : undefined);
       await transcribe(root, input, sceneId!, { language, binary: at(values.whisper ?? process.env['CAS_WHISPER_CLI']), model: at(values.model ?? process.env['CAS_WHISPER_MODEL']) });
@@ -93,7 +94,8 @@ try {
       await makeCaptions(root, input, sceneId!, values['replace-manual']);
     } else {
       const full = { ...input, captions: await approvedCaptions(root, input) };
-      if (command === 'plan') console.log(JSON.stringify(await planBuild(full), null, 2));
+      if (command === 'suggest') await suggest(full, horror, library);
+      else if (command === 'plan') console.log(JSON.stringify(await planBuild(full), null, 2));
       else await write(root, full);
     }
   }

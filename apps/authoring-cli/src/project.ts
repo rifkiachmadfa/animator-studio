@@ -2,7 +2,7 @@
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { MAX_WAV_BYTES } from '@cas/audio';
-import type { BuildInput, Provenance, SfxPlacement, VoiceOverInput } from '@cas/authoring';
+import { CONTEXT_KINDS, EVENT_KINDS, type BriefEvent, type BuildInput, type Provenance, type SceneBrief, type SfxPlacement, type VoiceOverInput } from '@cas/authoring';
 import { DEFAULT_LIBRARY, openLibrary } from './library.js';
 
 function record(value: unknown, where: string, keys?: readonly string[]): Record<string, unknown> {
@@ -66,6 +66,55 @@ async function readSfx(value: unknown, libraryFolder: string): Promise<SfxPlacem
   }));
 }
 
+function oneOf<T extends string>(value: unknown, list: readonly T[], where: string): T {
+  if (!list.includes(value as T)) throw new Error(`${where} must be one of ${list.join(', ')}`);
+  return value as T;
+}
+
+function list(value: unknown, where: string): unknown[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error(`${where} must be a list`);
+  return value;
+}
+
+function readBriefs(value: unknown): Record<string, SceneBrief> {
+  const out: Record<string, SceneBrief> = {};
+  for (const [sceneId, raw] of Object.entries(record(value ?? {}, 'briefs'))) {
+    const where = `briefs.${sceneId}`;
+    const entry = record(raw, where, ['intensity', 'description', 'contexts', 'events', 'ignore']);
+    const intensity = entry['intensity'];
+    if (intensity !== undefined && ![1, 2, 3, 4, 5].includes(intensity as number)) throw new Error(`${where}.intensity must be 1 to 5`);
+    const description = text(entry['description'], `${where}.description`);
+    const events = list(entry['events'], `${where}.events`).map((item, i): BriefEvent => {
+      const at = `${where}.events[${i}]`;
+      const event = record(item, at, ['id', 'kind', 'frame', 'durationFrames', 'trigger']);
+      const id = text(event['id'], `${at}.id`);
+      const { frame, durationFrames, trigger } = event;
+      if (!id || !Number.isInteger(frame)) throw new Error(`${at} needs id and a whole frame`);
+      if (durationFrames !== undefined && !Number.isInteger(durationFrames)) throw new Error(`${at}.durationFrames must be a whole number`);
+      if (trigger !== undefined && typeof trigger !== 'boolean') throw new Error(`${at}.trigger must be true or false`);
+      return {
+        id, kind: oneOf(event['kind'], EVENT_KINDS, `${at}.kind`), frame: frame as number,
+        ...(durationFrames === undefined ? {} : { durationFrames: durationFrames as number }), ...(trigger === undefined ? {} : { trigger }),
+      };
+    });
+    out[sceneId] = {
+      events,
+      contexts: list(entry['contexts'], `${where}.contexts`).map((c) => oneOf(c, CONTEXT_KINDS, `${where}.contexts`)),
+      ignore: list(entry['ignore'], `${where}.ignore`).map((k) => String(k)),
+      ...(intensity === undefined ? {} : { intensity: intensity as NonNullable<SceneBrief['intensity']> }),
+      ...(description === undefined ? {} : { description }),
+    };
+  }
+  return out;
+}
+
+export interface HorrorSettings {
+  briefs: Record<string, SceneBrief>;
+  seed: string | undefined;
+  rejected: string[];
+}
+
 async function readFolder(root: string): Promise<Map<string, Uint8Array>> {
   const files = new Map<string, Uint8Array>();
   let total = 0;
@@ -87,11 +136,11 @@ async function readFolder(root: string): Promise<Map<string, Uint8Array>> {
   return files;
 }
 
-export async function readProject(folder: string, libraryFolder = DEFAULT_LIBRARY): Promise<{ root: string; input: BuildInput }> {
+export async function readProject(folder: string, libraryFolder = DEFAULT_LIBRARY): Promise<{ root: string; input: BuildInput; horror: HorrorSettings }> {
   const root = await realpath(folder);
   const projectFile = await inside(root, 'cas.project.json');
   if ((await stat(projectFile)).size > 1_048_576) throw new Error('cas.project.json is larger than 1 MB');
-  const project = record(JSON.parse(await readFile(projectFile, 'utf8')), 'cas.project.json', ['schemaVersion', 'voiceOvers', 'audioSources', 'sfx']);
+  const project = record(JSON.parse(await readFile(projectFile, 'utf8')), 'cas.project.json', ['schemaVersion', 'voiceOvers', 'audioSources', 'sfx', 'briefs', 'sfxSeed', 'rejectedSuggestions']);
   if (project['schemaVersion'] !== '1.0.0') throw new Error('cas.project.json schemaVersion must be "1.0.0"');
 
   const voiceOvers = new Map<string, VoiceOverInput>();
@@ -114,5 +163,10 @@ export async function readProject(folder: string, libraryFolder = DEFAULT_LIBRAR
   }
 
   const sfx = await readSfx(project['sfx'], libraryFolder);
-  return { root, input: { base: await readFolder(await inside(root, 'base')), voiceOvers, audioSources, sfx } };
+  const horror: HorrorSettings = {
+    briefs: readBriefs(project['briefs']),
+    seed: text(project['sfxSeed'], 'sfxSeed'),
+    rejected: list(project['rejectedSuggestions'], 'rejectedSuggestions').map((id) => String(id)),
+  };
+  return { root, horror, input: { base: await readFolder(await inside(root, 'base')), voiceOvers, audioSources, sfx } };
 }

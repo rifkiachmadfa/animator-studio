@@ -124,6 +124,8 @@ Manual listening check (owner), with `pnpm --filter @cas/studio dev`:
 - **Tests:** unit per rule; golden output for a fixed seed; integration to a validated package.
 - **Docs:** intensity guide, brief format.
 
+**Status:** implemented, awaiting owner approval. **A7 tests are not written** (the owner asked for none). Guide: `HORROR_INTELLIGENCE.md`.
+
 ## Intensity levels (tuned in A7)
 
 | Level | Character of the placement |

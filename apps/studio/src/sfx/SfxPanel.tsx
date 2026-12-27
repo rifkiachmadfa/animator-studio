@@ -3,16 +3,17 @@
  * that carries its own copy of the file.
  */
 import { buildPackage, searchSfx, verifySfx, type SfxPlacement, type SfxSound } from '@cas/authoring';
-import { createSoundPreview, type RuntimePackage, type SoundPreview, type SoundPreviewState } from '@cas/scene-runtime';
-import { useEffect, useRef, useState } from 'react';
+import type { RuntimePackage } from '@cas/scene-runtime';
+import { useEffect, useState } from 'react';
 import type { Authoring } from '../authoring/useAuthoring.js';
 import { catalog, storage } from './library.js';
+import { soundKey, type LibraryPreview } from './useLibraryPreview.js';
 
 const field = 'w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-2 text-sm';
 const small = 'rounded-md bg-neutral-800 px-3 py-1.5 text-sm hover:bg-neutral-700 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-sky-400';
 const primary = 'rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-40';
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const key = (s: SfxSound) => `${s.assetId}@${s.version}`;
+const key = soundKey;
 const categoryName = (id: string) => catalog.categories.find((c) => c.id === id)?.name ?? id;
 
 interface Props {
@@ -20,6 +21,7 @@ interface Props {
   /** The scene is playing; auditioning waits so two things never sound at once. */
   playing: boolean;
   authoring: Authoring;
+  preview: LibraryPreview;
 }
 
 const EMPTY = { startFrame: '0', durationFrames: '', gainDb: '0', fadeInFrames: '0', fadeOutFrames: '0', trimStartFrames: '0' };
@@ -29,7 +31,7 @@ const LABELS: Record<keyof Form, string> = {
   fadeInFrames: 'Fade in (frames)', fadeOutFrames: 'Fade out (frames)', trimStartFrames: 'Trim start (frames)',
 };
 
-export function SfxPanel({ pkg, playing, authoring }: Props) {
+export function SfxPanel({ pkg, playing, authoring, preview }: Props) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [tags, setTags] = useState<readonly string[]>([]);
@@ -42,20 +44,7 @@ export function SfxPanel({ pkg, playing, authoring }: Props) {
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sound, setSound] = useState<SoundPreviewState>({ status: 'idle' });
-  const preview = useRef<SoundPreview | null>(null);
-
-  useEffect(() => {
-    const created = createSoundPreview();
-    created.subscribe(setSound);
-    preview.current = created;
-    return () => {
-      preview.current = null;
-      created.destroy();
-    };
-  }, []);
-
-  useEffect(() => { if (playing) preview.current?.stop(); }, [playing]);
+  const sound = preview.state;
 
   useEffect(() => {
     let stale = false;
@@ -82,7 +71,7 @@ export function SfxPanel({ pkg, playing, authoring }: Props) {
   ];
 
   function choose(s: SfxSound) {
-    preview.current?.stop();
+    preview.stop();
     setChosen(s);
     setForm(EMPTY);
     setLoop(s.role === 'loop' || s.role === 'ambient');
@@ -108,7 +97,7 @@ export function SfxPanel({ pkg, playing, authoring }: Props) {
 
   async function add() {
     if (!chosen) return;
-    preview.current?.stop();
+    preview.stop();
     let n = 1;
     const used = new Set(authoring.sfx.map((p) => p.id));
     while (used.has(`sfx-cue-${n}`)) n++;
@@ -181,7 +170,7 @@ export function SfxPanel({ pkg, playing, authoring }: Props) {
               </details>
               <div className="flex gap-2">
                 <button type="button" className={small} disabled={!current && (playing || !usable)} aria-label={`${current ? 'Stop' : 'Play'} ${s.name}`}
-                  onClick={() => (current ? preview.current?.stop() : void preview.current?.play(key(s), () => storage.read(s.file)))}>
+                  onClick={() => (current ? preview.stop() : void preview.play(s))}>
                   {current ? 'Stop' : 'Play'}
                 </button>
                 <button type="button" className={small} disabled={!usable} aria-label={`Select ${s.name}`} onClick={() => choose(s)}>Select</button>

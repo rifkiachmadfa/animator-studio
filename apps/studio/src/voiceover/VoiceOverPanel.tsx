@@ -142,7 +142,7 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
         </div>
       )}
 
-      {(applied.size > 0 || authoring.sfx.length > 0) && (
+      {(applied.size > 0 || authoring.sfx.length > 0 || authoring.decisions.size > 0 || Object.keys(authoring.briefs).length > 0) && (
         <button type="button" className={`${button} bg-neutral-800 hover:bg-neutral-700`} onClick={() => {
           if (!confirmReset) return setConfirmReset(true);
           setConfirmReset(false);
@@ -150,7 +150,7 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
           clear();
           setDone('');
         }}>
-          {confirmReset ? 'Discard all recordings, captions and sounds' : 'Return to source package'}
+          {confirmReset ? 'Discard all recordings, captions, sounds and reviews' : 'Return to source package'}
         </button>
       )}
     </section>

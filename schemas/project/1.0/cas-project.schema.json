@@ -43,6 +43,37 @@
         }
       }
     },
+    "briefs": {
+      "type": "object",
+      "description": "Horror Intelligence scene briefs, keyed by scene id",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "intensity": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "description": { "type": "string" },
+          "contexts": { "type": "array", "items": { "enum": ["abandoned-location", "empty-hallway", "outdoor-night", "footsteps", "door-interaction", "object-interaction", "character-presence", "unseen-presence", "creature-encounter", "chase", "discovery", "sudden-threat", "transition"] } },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "kind", "frame"],
+              "properties": {
+                "id": { "type": "string" },
+                "kind": { "enum": ["footsteps", "door", "object", "light-flicker", "presence", "discovery", "chase", "creature-reveal", "attack", "door-burst", "jumpscare"] },
+                "frame": { "type": "integer", "minimum": 0 },
+                "durationFrames": { "type": "integer", "minimum": 1 },
+                "trigger": { "type": "boolean" }
+              }
+            }
+          },
+          "ignore": { "type": "array", "items": { "type": "string" }, "description": "Keys of detected events to leave out" }
+        }
+      }
+    },
+    "sfxSeed": { "type": "string", "description": "Breaks ties between equally good sounds" },
+    "rejectedSuggestions": { "type": "array", "items": { "type": "string" } },
     "audioSources": {
       "type": "object",
       "description": "Provenance of audio already in base/, keyed by asset id",
