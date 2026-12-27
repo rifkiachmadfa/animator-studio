@@ -1,3 +1,42 @@
 # CAS API
 
-Node.js + TypeScript API. Owns authentication, package import/validation, project metadata, render job lifecycle, storage access and signed URLs. Never runs package-supplied code.
+Local backend for one owner on one computer (ADR-007). Phase 3A: foundation only. Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
+
+## Run
+Needs Node.js 22.13 or newer and pnpm 10. From the repository root:
+
+```sh
+pnpm install
+pnpm build
+pnpm --filter @cas/api start
+curl http://127.0.0.1:4000/v1/health      # PowerShell: curl.exe
+```
+
+`dev` rebuilds then starts. On shutdown, open connections get 5 s to finish. `migrate` creates or upgrades the database without starting the API (the API must be stopped). Stop with Ctrl+C.
+
+## Configuration
+Optional. Set environment variables, or copy `.env.example` to `.env` in the repository root.
+
+| Variable | Default | Notes |
+|---|---|---|
+| `CAS_API_HOST` | `127.0.0.1` | or `::1`; others are refused |
+| `CAS_API_PORT` | `4000` | |
+| `CAS_DATA_DIR` | Windows `%LOCALAPPDATA%\CAS`; Linux `$XDG_DATA_HOME/cas` or `~/.local/share/cas` | absolute, outside the repository, on a local disk (no `\\server\share` paths) |
+| `CAS_LOG_LEVEL` | `info` | `fatal` … `trace`, `silent` |
+
+## Data directory
+```text
+database/   cas.sqlite, instance.lock
+projects/   (used from 3B)
+temp/       (used from 3B)
+logs/       api.log, api.log.1
+```
+To back up, stop the API and copy the whole directory. There is no automatic backup before a migration, and migrations only go forward.
+
+The log rotates at startup once it passes 10 MB.
+
+## Test
+```sh
+pnpm --filter @cas/api typecheck
+pnpm --filter @cas/api test
+```

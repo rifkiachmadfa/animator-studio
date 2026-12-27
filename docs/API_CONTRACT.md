@@ -1,14 +1,82 @@
-# API Contract — Initial Draft
+# API Contract v1
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| POST | `/v1/packages/import` | Upload and validate production ZIP |
-| GET | `/v1/packages/:packageId` | Package metadata and validation report |
-| POST | `/v1/projects` | Create project |
-| GET | `/v1/projects/:projectId` | Read project and episode index |
-| POST | `/v1/renders` | Create render job from package + profile |
-| GET | `/v1/renders/:jobId` | Job status/progress/diagnostics |
-| POST | `/v1/renders/:jobId/cancel` | Request cancellation |
-| GET | `/v1/renders/:jobId/output` | Obtain signed output URL |
+Base URL `http://127.0.0.1:4000`. JSON, UTF-8. **Only `GET /v1/health` is implemented (Phase 3A).** Everything under "Planned" is a draft that its subphase may refine.
 
-All endpoints require authentication except local development health checks. Uploads are quarantined and validated before becoming available to rendering. Exact request/response schemas are to be added in Phase 1.
+## Common rules
+- No authentication. The API listens on loopback only.
+- `Host` must be `127.0.0.1`, `localhost` or `[::1]`. An `Origin` header, if present, must be a local `http(s)` origin. No CORS headers are sent.
+- Responses have `x-request-id`. Errors from the HTTP layer itself (unparsable request: in the body only; unsupported `Expect`: a bare `417`) do not.
+- Unknown body properties and query parameters are errors.
+
+## Errors
+```ts
+{ error: { code: string; message: string; requestId: string; details?: { path: string; message: string }[] } }
+```
+| Status | Code |
+|---|---|
+| 400 | `BAD_REQUEST`, `VALIDATION_FAILED` |
+| 403 | `HOST_NOT_ALLOWED`, `ORIGIN_NOT_ALLOWED` |
+| 404 | `NOT_FOUND` |
+| 413 / 414 / 415 | `PAYLOAD_TOO_LARGE` / `URI_TOO_LONG` / `UNSUPPORTED_MEDIA_TYPE` |
+| 500 | `INTERNAL_ERROR` (no internal detail) |
+
+Clients should branch on `code`, not `message`.
+
+## Implemented
+
+### GET /v1/health
+`200` when the database is readable, otherwise `503`, both with:
+```ts
+{
+  status: 'ok' | 'error';
+  service: 'cas-api';
+  version: string;
+  uptimeSeconds: number;
+  database: { ok: boolean; schemaVersion: number | null };
+}
+```
+
+## Planned (not implemented)
+
+Shared types. IDs are server-generated strings; times are ISO 8601 UTC.
+```ts
+type Page<T> = { items: T[]; nextCursor: string | null };          // query: ?limit=1..100&cursor=
+type Project = { id: string; name: string; description: string; createdAt: string; updatedAt: string };
+type Episode = { id: string; projectId: string; number: number; title: string; description: string; createdAt: string; updatedAt: string };
+type Issue   = { code: string; severity: 'error' | 'warning'; file: string; pointer: string; message: string };
+type PackageRecord = {
+  id: string; episodeId: string; packageId: string; packageVersion: number; packageHash: string;
+  validatorVersion: string; title: string; fps: number; totalFrames: number; warnings: Issue[]; createdAt: string;
+};
+type AssetRecord = { id: string; type: 'svg' | 'image' | 'audio' | 'font'; path: string; bytes: number; sha256: string; license: string | null };
+type Job = {
+  id: string; packageRecordId: string;
+  status: 'pending' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  progress: { stage: 'prepare' | 'frames' | 'audio' | 'encode' | 'validate'; framesDone: number; framesTotal: number } | null;
+  attempt: number; cancelRequested: boolean;
+  error: { code: string; message: string } | null; warnings: string[];
+  createdAt: string; startedAt: string | null; finishedAt: string | null;
+};
+```
+
+| Phase | Method and path | Request | Success |
+|---|---|---|---|
+| 3B | `GET /v1/projects` | page query | `200 Page<Project>` |
+| 3B | `POST /v1/projects` | `{ name: 1..200, description?: 0..2000 }` | `201 Project` |
+| 3B | `GET /v1/projects/:projectId` | — | `200 Project & { episodes: Episode[] }` |
+| 3B | `PATCH /v1/projects/:projectId` | `{ name?, description? }`, at least one | `200 Project` |
+| 3B | `DELETE /v1/projects/:projectId` | — | `204`; `409` while a job is active |
+| 3B | `GET /v1/projects/:projectId/episodes` | page query | `200 Page<Episode>` |
+| 3B | `POST /v1/projects/:projectId/episodes` | `{ number: 1..9999, title: 1..200, description? }` | `201 Episode`; `409` number taken |
+| 3B | `GET`, `PATCH`, `DELETE /v1/episodes/:episodeId` | as for projects | `200`, `200`, `204` |
+| 3B | `POST /v1/packages/import?episodeId=` | ZIP body, `application/zip`, at most 200 MB (this route raises the 1 MB body limit) | `201 PackageRecord`; `200` if identical; `409` version conflict; `422 { error, report }` |
+| 3B | `GET /v1/episodes/:episodeId/packages` | page query | `200 Page<PackageRecord>` |
+| 3B | `GET /v1/packages/:packageRecordId` | — | `200 PackageRecord` |
+| 3B | `GET /v1/packages/:packageRecordId/assets` | page query | `200 Page<AssetRecord>` |
+| 3C | `POST /v1/renders` | `{ packageRecordId }` (profile comes from the package) | `202 Job` |
+| 3C | `GET /v1/renders` | page query, `status?`, `episodeId?` | `200 Page<Job>` |
+| 3C | `GET /v1/renders/:jobId` | — | `200 Job` |
+| 3C | `POST /v1/renders/:jobId/cancel` | — | `202 Job`; `409` if already finished |
+| 3E | `GET /v1/renders/:jobId/output` | `Range` supported | `200`/`206 video/mp4`; `409` if not completed |
+
+`:packageRecordId` replaces the draft's `:packageId`, because a manifest `packageId` repeats across versions. The output route streams the file: local use needs no signed URL.

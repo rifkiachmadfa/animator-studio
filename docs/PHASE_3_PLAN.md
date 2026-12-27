@@ -1,0 +1,66 @@
+# Phase 3 Plan — Local Production Backend and Render Engine
+
+Status (2026-12-27): **3A implemented, awaiting owner acceptance. 3B–3F are design only.**
+
+## Audit summary (base commit `0b8c43c`)
+
+Present: Package 1.0 schemas and `validateDocuments`; `loadPackage` (asset size and SHA-256); `evaluate`, `mountScene`, `createPlayer`; the `@cas/audio` mixer; authoring library and CLI; Studio preview of one bundled sample.
+
+Missing before this phase: any API, database, storage, queue, worker or encoder. `apps/api` and `apps/render-worker` held only a README.
+
+### Gaps that shape the plan
+1. **The validator is incomplete.** No ZIP reading, ZIP safety, limits, SVG rules, PNG/WebP/WOFF2 signatures or `packageHash`/validation report (`PACKAGE_SPEC.md` sections 14–17). ADR-006 forbids uploads until these exist and are tested, so 3B builds them **before** the import route.
+2. Studio only opens the bundled sample. 3F needs a minimal production screen (projects, episodes, import, render, progress, download). The full UI stays in Phase 4.
+3. Golden pixels exist for linux-x64 only. Determinism is guaranteed within one render environment (`PACKAGE_SPEC.md` section 18), not between Windows and Linux.
+4. FFmpeg is neither bundled nor version-checked.
+5. No CI. Windows behaviour is untested.
+
+### Conflicts and how they are resolved (newest milestone decision wins)
+| Older text | Resolution |
+|---|---|
+| PostgreSQL, Redis/BullMQ, S3 (ADR-001, `ARCHITECTURE.md`, README) | SQLite and filesystem (ADR-007) |
+| "All endpoints require authentication" (old `API_CONTRACT.md`) | No authentication; loopback only, Host and Origin checks |
+| Trusted-input threat model (`MILESTONE_CLOSURE.md`) | The Phase 3 instructions still require safe ZIP import; 3B implements it |
+| Worker in a container without network (`SECURITY.md`, `ARCHITECTURE.md`) | No Docker. See 3D: browser requests are blocked, but this is not OS-level isolation |
+| GSAP (older project instructions) | CAS evaluator (ADR-003) |
+
+## Dependencies
+3A → 3B → 3C → 3D → 3E → 3F. Inside 3B: ZIP reader and validator first, then storage, then routes.
+
+## 3A — Backend foundation (done)
+`apps/api`: configuration, data layout, instance lock, SQLite with migrations, health route, error shape, logging, shutdown.
+
+## 3B — Projects, episodes, packages, assets
+- `@cas/contracts`: a Node-only entry with ZIP inspection (central directory and local header checks, limits on produced bytes), SVG allowlist, signatures, report and `validatorVersion`. This only enforces rules already in Package 1.0; no schema changes. Test each rejection with hostile fixtures.
+- Import: stream the upload to `temp/`, hash, validate, extract to a temporary folder, run `loadPackage`, rename into place, then insert rows in one transaction. A startup sweep removes folders with no row and reports rows with no folder.
+- Layout: `projects/<projectId>/{project.json, characters/, assets/, episodes/<episodeId>/{episode.json, packages/<version>/, renders/<jobId>/}}`. IDs in paths are server generated. SQLite is the authority; `project.json` and `episode.json` are exports rewritten after each change.
+- Package versions are immutable and unique per episode. Same `packageHash` again returns the existing record; the same version with other bytes is a conflict.
+- Assets stay inside their package version. The asset table is an index by SHA-256. `characters/` and `assets/` are reserved for the Phase 4 library; 3B does not copy files into them.
+
+## 3C — Render queue
+- Table `render_jobs`: status, progress, attempt, cancel flag, worker token, heartbeat, error code, timestamps.
+- `pending` = created, not yet checked; `queued` = ready. Then `running` → `completed` | `failed` | `cancelled`. A queued job cancels at once; a running one through the flag.
+- One worker by default. A claim is a single conditional update. Every worker write carries its token, so a stale worker cannot change a job.
+- Recovery at startup: `running` jobs go back to `queued` if attempts remain (default 2), else `failed`; partial output is removed. A worker exits when its parent's IPC channel closes. A missed heartbeat while the API runs kills the child and applies the same rule.
+- Only infrastructure failures retry. Invalid input fails at once.
+
+## 3D — Render worker
+- `apps/render-worker`, forked by the API, talking over IPC. Only the parent writes the database.
+- Playwright stays pinned at 1.63.0, the version the Phase 2 tests use.
+- Bundle the existing runtime with esbuild; serve it and the package from intercepted requests; abort every other request. No package script is run.
+- Mount with `mountScene`; for each global frame call `evaluate` and `render`, then screenshot. No playback controller or wall clock.
+- Reuse the flags of the Phase 2 harness (`--force-color-profile=srgb --disable-gpu --disable-partial-raster`): partial raster made pixels depend on seek history.
+- Determinism test: same frames in order, shuffled and in a fresh browser.
+
+## 3E — Encode and mux
+- Audio: `buildTimeline` and `createMixer` in Node write the finished PCM; FFmpeg only encodes it. Record clipped samples.
+- Video: PNG frames to `libx264`, `yuv420p`, BT.709 matrix and tags, CRF from the render profile; AAC at the profile bitrate, 48 kHz stereo.
+- Disk: stream frames into FFmpeg instead of keeping a PNG sequence, if measurement confirms this is as reliable.
+- FFmpeg is found on `PATH` or by setting, started with an argument array, version recorded. `libx264` makes such a build GPL; review before redistributing one.
+- Validate with `ffprobe` (size, FPS, frame count, codecs, color tags, streams) and a full decode. Rename to the final name only after that. AAC priming affects the reported duration, so set the tolerance from measurement.
+
+## 3F — End to end
+Minimal Studio screen through the Vite proxy (or static build served by the API), the existing `cas-first-horror` zipped by a maintainer script, restart and cancellation tests, local usage guide.
+
+## Open questions for the owner
+None block 3B. Windows verification needs either a Windows CI runner or a manual run by the owner.

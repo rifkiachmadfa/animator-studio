@@ -3,6 +3,7 @@
 - Status: Accepted as proposed baseline
 - Date: 2026-12-26
 - Amended: GSAP is replaced by a CAS-owned evaluator (ADR-003).
+- Amended: PostgreSQL, Redis/BullMQ and S3 are replaced by SQLite and the filesystem (ADR-007).
 
 ## Context
 CAS needs to turn Claude-authored creative packages into repeatable vertical videos while eventually offering a browser-based studio.

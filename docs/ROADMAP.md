@@ -35,6 +35,8 @@ Status updated: 2026-12-27. Phase closure is recorded in [MILESTONE_CLOSURE.md](
 - [x] Audio Engine A0–A7 accepted and closed by owner
 
 ## Phase 3 — Local Production Backend & Render Engine
+Plan and status: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). 3A (backend foundation) is implemented, awaiting owner acceptance. The items below are still open.
+
 - [ ] Local API for projects, episodes, packages and render jobs
 - [ ] Persistent project and asset storage
 - [ ] Render queue and job lifecycle

@@ -11,12 +11,22 @@ CAS separates creative authoring, studio UI, deterministic scene playback, and v
 - **2.5D system:** layered SVG/DOM planes, CSS perspective/transforms, parallax camera, depth ordering and lighting overlays.
 - **Effects:** PixiJS is an optional effects layer, not a dependency of every scene.
 - **Render:** Playwright + Chromium for deterministic frame capture; FFmpeg for video/audio muxing and encoding.
-- **Backend:** Node.js + TypeScript API; PostgreSQL metadata; Redis + BullMQ jobs; S3-compatible object storage.
+- **Backend:** local Node.js + TypeScript API; SQLite metadata and job queue; files on the local filesystem (ADR-007).
 - **Package contract:** versioned JSON manifest + scene JSON + referenced assets. No uploaded executable scripts.
 
 ## First output target
 
 1080×1920, 9:16, 30 fps, H.264 MP4, AAC audio. Runtime and codec settings are profile-driven.
+
+## Local backend
+
+Phase 3A provides the API foundation. See [`apps/api/README.md`](apps/api/README.md).
+
+```sh
+pnpm install
+pnpm build
+pnpm --filter @cas/api start   # http://127.0.0.1:4000/v1/health
+```
 
 ## Repository map
 

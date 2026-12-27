@@ -4,8 +4,8 @@
 animator-studio/
 ├── apps/
 │   ├── studio/                 # React + TypeScript + Vite web app
-│   ├── api/                    # Node API: auth, import, projects, render jobs
-│   └── render-worker/          # Isolated Playwright + FFmpeg worker
+│   ├── api/                    # Local Fastify API (SQLite, filesystem)
+│   └── render-worker/          # Playwright + FFmpeg child process (planned)
 ├── packages/
 │   ├── audio/                  # WAV reader and deterministic mixer (no DOM, no dependencies)
 │   ├── contracts/              # JSON Schemas, TS types, package validation

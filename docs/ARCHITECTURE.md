@@ -11,8 +11,8 @@ The browser application handles projects, episode/scene navigation, asset librar
 ### C. Scene runtime — shared rendering package
 A deterministic runtime reads validated scene data and mounts scene layers. A CAS-owned evaluator computes each frame (ADR-003). SVG/HTML/CSS are the default rendering primitives. The 2.5D stage uses depth planes, CSS perspective, transforms, parallax and lighting overlays.
 
-### D. Render service — API + worker
-The API accepts package uploads, validates them, stores immutable package versions, creates render jobs and reports status. BullMQ/Redis dispatches jobs. Workers run isolated Chromium/Playwright rendering, then FFmpeg encoding and audio muxing.
+### D. Local backend — API + worker (ADR-007)
+The API (`apps/api`) listens on loopback, keeps metadata in SQLite and files in a data directory outside the repository. Implemented so far: the foundation (Phase 3A). Import, the SQLite job queue and the Playwright/FFmpeg child-process worker are planned in [PHASE_3_PLAN.md](PHASE_3_PLAN.md).
 
 ## 2. Recommended stack
 
@@ -28,9 +28,9 @@ The API accepts package uploads, validates them, stores immutable package versio
 | Preview/render browser | Playwright + pinned Chromium | Automated browser control and reproducible capture |
 | Encoding | FFmpeg | H.264/AAC MP4 output and audio mixing |
 | API | Node.js + TypeScript (Fastify recommended) | Typed upload, validation and job endpoints |
-| Jobs | Redis + BullMQ | Durable asynchronous render queue |
-| Metadata | PostgreSQL | Projects, package versions, jobs and audit records |
-| Media storage | S3-compatible object storage (MinIO locally) | Assets, packages, frames and final outputs |
+| Jobs | SQLite-backed local queue (planned, 3C) | Persistent queue with no server |
+| Metadata | SQLite | Projects, package versions and jobs |
+| Media storage | Local filesystem | Assets, packages and final outputs |
 | Monorepo | pnpm workspaces | Shared contracts/runtime across apps |
 
 ## 3. 2.5D visual model
@@ -45,7 +45,7 @@ Do not introduce Three.js in v1. Add it only if a specific requirement cannot be
 2. Reject path traversal, symlinks, oversized files, unsupported MIME/types and unexpected files.
 3. Validate manifest and all scene/character references against pinned JSON Schemas.
 4. Copy accepted package to immutable storage; create render job.
-5. Worker loads package in a restricted container with no network access.
+5. Worker process loads the package; all browser network requests except package and runtime files are blocked.
 6. Playwright launches pinned Chromium and loads the local scene runtime.
 7. Runtime seeks to exact frame timestamps; capture frame sequence or supported frame stream.
 8. FFmpeg encodes video and mixes narration/music/SFX according to cues.
@@ -57,10 +57,7 @@ Do not introduce Three.js in v1. Add it only if a specific requirement cannot be
 - Never eval or import code from uploaded packages.
 - No shell/Node/Python execution from package contents.
 - Reject absolute paths, `..`, symlinks and archive bombs.
-- Worker has CPU/memory/time limits, non-root user, read-only base filesystem and isolated temporary workspace.
-- Disable outbound network in render workers.
-- Keep API secrets server-side; use signed, expiring media URLs.
-- Set per-user/project quotas and render concurrency limits.
+- Worker runs as the local user with time limits and an isolated temporary directory. Container-level isolation is deferred to remote operation.
 - Pin browser, FFmpeg and runtime versions in deployment images.
 - Record package hash, schema version, engine version and render profile for reproducibility.
 
