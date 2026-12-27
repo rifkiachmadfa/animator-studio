@@ -95,6 +95,17 @@ Manual listening check (owner), with `pnpm --filter @cas/studio dev`:
 - **Tests:** fake transcriber; alignment and segmentation units; a test that fails on network use.
 - **Docs:** privacy and setup guide, licenses of the adapter and model.
 
+**Status:** implemented, **not yet tested**. Build and typecheck pass. The whisper.cpp adapter has never run against a binary and model, and the Indonesian evaluation this phase asked for has not been done, so no provider or model is chosen. Choices made while implementing:
+- Times are whole milliseconds; frames follow ADR-005.
+- whisper.cpp runs only through the CLI (`-ml 1 -sow -ojf`); its word times are marked `estimated`. Studio imports the transcript file.
+- No cloud provider exists. `runTranscription` refuses one without per-run consent; a consent dialog is still to be built with the first provider.
+- Zero-length or overlapping words are merged with a neighbour; no time is divided or invented.
+- Segmentation: at most 2 lines of 86% stage width, 1 to 6 s, break on a 600 ms pause or sentence end. Manual text may use 6 lines.
+- Line width uses the package font's advances without kerning.
+- There is no script alignment yet.
+- `scene-runtime` gains the `./font` export for authoring; its pictures do not change.
+- whisper.cpp is MIT licensed and is not redistributed; model licenses must be checked when one is chosen.
+
 ### A6: SFX library
 - **Scope:** catalog schema, first licensed set, list and preview in the CLI.
 - **Accept:** every entry has source, license, proof and a matching hash; files meet the WAV rules.

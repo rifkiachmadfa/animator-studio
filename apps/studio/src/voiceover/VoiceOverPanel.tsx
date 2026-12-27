@@ -3,10 +3,10 @@
  * Every build starts from the source package; the user confirms before it is made.
  */
 import { MAX_WAV_BYTES, SAMPLE_RATE } from '@cas/audio';
-import { buildPackage, planBuild, type BuildReport, type PackageFiles, type VoiceOverInput } from '@cas/authoring';
+import { buildPackage, planBuild, type BuildReport } from '@cas/authoring';
 import type { RuntimePackage } from '@cas/scene-runtime';
 import { useEffect, useRef, useState } from 'react';
-import { loadSampleFiles, sampleAudioSources } from '../sample.js';
+import type { Authoring } from '../authoring/useAuthoring.js';
 
 const field = 'w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-2 text-sm';
 const button = 'rounded-md px-4 py-2 text-sm font-medium disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-sky-400';
@@ -15,33 +15,29 @@ const seconds = (samples: number) => `${(samples / SAMPLE_RATE).toFixed(2)} s`;
 
 interface Props {
   pkg: RuntimePackage | undefined;
-  onBuilt: (files: PackageFiles | null) => void;
+  authoring: Authoring;
 }
 
-export function VoiceOverPanel({ pkg, onBuilt }: Props) {
+export function VoiceOverPanel({ pkg, authoring }: Props) {
   const [sceneId, setSceneId] = useState('');
   const [file, setFile] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [startFrame, setStartFrame] = useState(0);
   const [source, setSource] = useState('');
   const [license, setLicense] = useState('');
-  const [applied, setApplied] = useState<ReadonlyMap<string, VoiceOverInput>>(new Map());
+  const applied = authoring.voiceOvers;
+  const [confirmReset, setConfirmReset] = useState(false);
   const [plan, setPlan] = useState<BuildReport | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
-  const base = useRef<PackageFiles | null>(null);
-  /** Never goes down, so one version number never names two contents in a session. */
-  const lastVersion = useRef(0);
   const picker = useRef<HTMLInputElement>(null);
 
   const target = sceneId || pkg?.scenes[0]?.id || '';
 
-  const input = async () => {
-    base.current ??= await loadSampleFiles(new AbortController().signal);
+  const input = () => {
     const voiceOvers = new Map(applied);
     if (file) voiceOvers.set(target, { bytes: file.bytes, startFrame, source, license });
-    const version = Math.max(lastVersion.current, pkg!.manifest.packageVersion) + 1;
-    return { base: base.current, voiceOvers, audioSources: sampleAudioSources, packageVersion: version };
+    return authoring.compose(voiceOvers);
   };
 
   useEffect(() => {
@@ -88,11 +84,9 @@ export function VoiceOverPanel({ pkg, onBuilt }: Props) {
     try {
       const next = await input();
       const { files, report } = await buildPackage(next);
-      lastVersion.current = report.packageVersion;
-      setApplied(next.voiceOvers);
       clear();
       setDone(`Version ${report.packageVersion} is loaded. Press Play to hear it.`);
-      onBuilt(files);
+      authoring.commit(files, report.packageVersion, next.voiceOvers, authoring.accepted);
     } catch (e) {
       setError(message(e));
     } finally {
@@ -140,6 +134,7 @@ export function VoiceOverPanel({ pkg, onBuilt }: Props) {
             <p key={c.id}>{c.id}: start {c.before.startFrame} → {c.after.startFrame}, length {c.before.durationFrames} → {c.after.durationFrames}.</p>
           ))}
           {plan.warnings.map((w) => <p key={w} className="text-amber-400">{w}</p>)}
+          {authoring.accepted.has(target) && <p className="text-amber-400">If the recording or start frame changed, the approved captions of this scene are left out until you review them again.</p>}
           {plan.blockers.map((b) => <p key={b} className="text-red-400">{b}</p>)}
           <button type="button" className={`${button} bg-sky-600 text-white hover:bg-sky-500`} disabled={busy || plan.blockers.length > 0} onClick={() => void apply()}>
             Create version {plan.packageVersion}
@@ -148,8 +143,14 @@ export function VoiceOverPanel({ pkg, onBuilt }: Props) {
       )}
 
       {applied.size > 0 && (
-        <button type="button" className={`${button} bg-neutral-800 hover:bg-neutral-700`} onClick={() => { setApplied(new Map()); clear(); setDone(''); onBuilt(null); }}>
-          Return to source package
+        <button type="button" className={`${button} bg-neutral-800 hover:bg-neutral-700`} onClick={() => {
+          if (!confirmReset) return setConfirmReset(true);
+          setConfirmReset(false);
+          authoring.reset();
+          clear();
+          setDone('');
+        }}>
+          {confirmReset ? 'Discard all recordings and captions' : 'Return to source package'}
         </button>
       )}
     </section>

@@ -99,6 +99,9 @@ importers:
       '@cas/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@cas/scene-runtime':
+        specifier: workspace:*
+        version: link:../scene-runtime
     devDependencies:
       typescript:
         specifier: 5.9.3

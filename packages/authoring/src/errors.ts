@@ -8,7 +8,13 @@ export type AuthoringErrorCode =
   | 'ID_CONFLICT'
   | 'LIMIT_DURATION'
   | 'RESULT_INVALID'
-  | 'METADATA_MISSING';
+  | 'METADATA_MISSING'
+  | 'TRANSCRIPT_INVALID'
+  | 'TRANSCRIBER_UNAVAILABLE'
+  | 'TRANSCRIPTION_FAILED'
+  | 'CONSENT_REQUIRED'
+  | 'CAPTIONS_INVALID'
+  | 'MANUAL_EDITS';
 
 export class AuthoringError extends Error {
   override readonly name = 'AuthoringError';

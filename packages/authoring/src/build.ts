@@ -4,7 +4,9 @@
  */
 import { validateDocuments, type Asset, type Issue, type Manifest, type PackageDocuments, type Scene } from '@cas/contracts';
 import { analyzeVoiceOver, type VoiceOverAnalysis } from './analyze.js';
+import { captionContext, checkCaptions, type CaptionContext, type CaptionStyle, type DraftCaption } from './captions.js';
 import { AuthoringError } from './errors.js';
+import { sha256 } from './hash.js';
 
 export type PackageFiles = ReadonlyMap<string, Uint8Array>;
 type Cue = Scene['audio'][number];
@@ -26,6 +28,8 @@ export interface BuildInput {
   voiceOvers: ReadonlyMap<string, VoiceOverInput>;
   /** Provenance of audio assets already in the base, by asset id. */
   audioSources?: Readonly<Record<string, Provenance>>;
+  /** Accepted caption sets by scene id. Each replaces that scene's captions (ADR-005). */
+  captions?: ReadonlyMap<string, readonly DraftCaption[]>;
   /** Default: base version + 1. Must be greater than the base version. */
   packageVersion?: number;
 }
@@ -60,11 +64,6 @@ export interface BuildReport {
   blockers: string[];
 }
 
-async function sha256(bytes: Uint8Array): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 const json = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
 const timing = ({ startFrame, durationFrames }: Cue) => ({ startFrame, durationFrames });
 const cell = (text: string) => text.replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|');
@@ -76,7 +75,26 @@ function validate(files: PackageFiles, code: 'BASE_INVALID' | 'RESULT_INVALID'):
   throw new AuthoringError(code, `${code === 'BASE_INVALID' ? 'The source package is invalid' : 'The change would break Package 1.0'}: ${first?.code} ${first?.message}`, result.errors);
 }
 
-async function compose({ base, voiceOvers, audioSources = {}, packageVersion }: BuildInput): Promise<{ files: Map<string, Uint8Array>; report: BuildReport }> {
+/** Style of the scene's first caption, else the package's, else a default with its first font. */
+function contextFor(files: PackageFiles, documents: PackageDocuments, sceneId: string): CaptionContext {
+  const { manifest, assetIndex, scenes } = documents;
+  const scene = scenes.find((s) => s.id === sceneId);
+  if (!scene) throw new AuthoringError('SCENE_UNKNOWN', `Unknown scene "${sceneId}"`);
+  const found = scene.captions[0] ?? scenes.flatMap((s) => s.captions)[0];
+  const fontAssetId = found?.fontAssetId ?? assetIndex.assets.find((a) => a.type === 'font')?.id;
+  const font = assetIndex.assets.find((a) => a.id === fontAssetId);
+  if (!fontAssetId || !font) throw new AuthoringError('CAPTIONS_INVALID', 'The package has no font for captions');
+  const style: CaptionStyle = found
+    ? { fontAssetId, fontSize: found.fontSize, color: found.color, y: found.y, ...(found.outlineColor === undefined ? {} : { outlineColor: found.outlineColor }) }
+    : { fontAssetId, fontSize: 58, color: '#ffffff', outlineColor: '#000000', y: Math.round(manifest.stage.height * 0.75) };
+  return captionContext(files.get(font.path)!, style, manifest.fps, manifest.stage);
+}
+
+export function packageCaptionContext(base: PackageFiles, sceneId: string): CaptionContext {
+  return contextFor(base, validate(base, 'BASE_INVALID').documents, sceneId);
+}
+
+async function compose({ base, voiceOvers, captions = new Map(), audioSources = {}, packageVersion }: BuildInput): Promise<{ files: Map<string, Uint8Array>; report: BuildReport }> {
   // validateDocuments parses fresh objects, so editing them cannot touch the base.
   const { documents } = validate(base, 'BASE_INVALID');
   const { manifest, assetIndex, scenes } = documents;
@@ -88,6 +106,9 @@ async function compose({ base, voiceOvers, audioSources = {}, packageVersion }: 
   }
   for (const sceneId of voiceOvers.keys()) {
     if (!scenes.some((s) => s.id === sceneId)) throw new AuthoringError('SCENE_UNKNOWN', `Unknown scene "${sceneId}"`);
+  }
+  for (const sceneId of captions.keys()) {
+    if (!voiceOvers.has(sceneId)) throw new AuthoringError('CAPTIONS_INVALID', `Captions for "${sceneId}" need a voice-over in the same build`);
   }
   const version = packageVersion ?? manifest.packageVersion + 1;
   if (!Number.isInteger(version) || version <= manifest.packageVersion) {
@@ -152,6 +173,16 @@ async function compose({ base, voiceOvers, audioSources = {}, packageVersion }: 
 
     const transition = manifest.scenes[index]!.transitionOut;
     const fade = transition?.type === 'fade' ? transition.durationFrames : 0;
+    const accepted = captions.get(scene.id);
+    if (accepted) {
+      const context = contextFor(base, documents, scene.id);
+      const problem = checkCaptions(accepted, context, duration).find((p) => p.severity === 'error');
+      if (problem) throw new AuthoringError('CAPTIONS_INVALID', `${scene.id}, caption ${problem.index + 1}: ${problem.message}`);
+      scene.captions = accepted.map((c, n) => ({
+        id: `tc-${n + 1}`, startFrame: c.startFrame, durationFrames: c.endFrame - c.startFrame, text: c.text, ...context.style,
+      }));
+    }
+
     const change: SceneChange = {
       sceneId: scene.id, analysis, voStartFrame: voStart, baseDurationFrames: baseDuration,
       durationFrames: duration, heldFrames: delta, extendedCues,

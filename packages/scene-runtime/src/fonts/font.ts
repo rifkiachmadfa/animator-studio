@@ -62,10 +62,7 @@ function glyphLookup(table: DataView, at: number): (codePoint: number) => number
   throw new Error(`cmap format ${format} is not supported`);
 }
 
-/** Throws if the bytes are not a readable WOFF2 font with a Unicode character map. */
-export function parseFont(bytes: Uint8Array): FontInfo {
-  const tables = woff2Tables(bytes, ['cmap', 'head', 'hhea']);
-  const cmap = tables.get('cmap')!;
+function unicodeGlyphs(cmap: DataView): (codePoint: number) => number {
   const subtables = new Map<string, number>();
   for (let i = 0; i < cmap.getUint16(2); i++) {
     const record = 4 + 8 * i;
@@ -73,7 +70,27 @@ export function parseFont(bytes: Uint8Array): FontInfo {
   }
   const chosen = PREFERRED.find((key) => subtables.has(key));
   if (chosen === undefined) throw new Error('no Unicode character map');
-  const glyph = glyphLookup(cmap, subtables.get(chosen)!);
+  return glyphLookup(cmap, subtables.get(chosen)!);
+}
+
+/**
+ * Advance width of a code point in em (no kerning), for authoring-time line measurement.
+ * Throws if the font stores `hmtx` transformed.
+ */
+export function fontAdvances(bytes: Uint8Array): (codePoint: number) => number {
+  const tables = woff2Tables(bytes, ['cmap', 'head', 'hhea', 'hmtx']);
+  const glyph = unicodeGlyphs(tables.get('cmap')!);
+  const unitsPerEm = tables.get('head')!.getUint16(18);
+  const count = tables.get('hhea')!.getUint16(34);
+  const hmtx = tables.get('hmtx')!;
+  if (unitsPerEm === 0 || count === 0) throw new Error('font metrics are unusable');
+  return (codePoint) => hmtx.getUint16(4 * Math.min(glyph(codePoint), count - 1)) / unitsPerEm;
+}
+
+/** Throws if the bytes are not a readable WOFF2 font with a Unicode character map. */
+export function parseFont(bytes: Uint8Array): FontInfo {
+  const tables = woff2Tables(bytes, ['cmap', 'head', 'hhea']);
+  const glyph = unicodeGlyphs(tables.get('cmap')!);
 
   const unitsPerEm = tables.get('head')!.getUint16(18);
   if (unitsPerEm === 0) throw new Error('unitsPerEm is 0');

@@ -1,0 +1,1437 @@
+diff --git a/apps/authoring-cli/README.md b/apps/authoring-cli/README.md
+index 3fa4392..e91a13a 100644
+--- a/apps/authoring-cli/README.md
++++ b/apps/authoring-cli/README.md
+@@ -29,3 +29,19 @@ pnpm build
+ pnpm --filter @cas/authoring-cli cas plan  <project>   # report only
+ pnpm --filter @cas/authoring-cli cas build <project>   # write build/v<N>/
+ ```
++
++## Transcription and captions (A5)
++
++Needs a `whisper-cli` you built from whisper.cpp and a **multilingual** ggml model you downloaded. CAS downloads neither.
++
++```bash
++pnpm --filter @cas/authoring-cli cas transcribe <project> scene-001 --language id --whisper <whisper-cli> --model <model.bin>
++pnpm --filter @cas/authoring-cli cas captions   <project> scene-001     # -> captions/scene-001.json
++# edit that file, set "approved": true
++pnpm --filter @cas/authoring-cli cas build      <project>
++```
++
++- `--whisper` and `--model` may come from `CAS_WHISPER_CLI` and `CAS_WHISPER_MODEL`, never from the project file.
++- `transcripts/<scene>.json` is engine output and can be imported into Studio. Do not edit it.
++- In `captions/<scene>.json` edit `captions` only; `generated` is how edits are detected. Times are scene frames, end exclusive. Regenerating over edits needs `--replace-manual`.
++- The adapter has not been run against a real binary and model. Indonesian accuracy is untested. Expect errors in punctuation, place names, local terms and unclear words.
+diff --git a/apps/authoring-cli/src/captions.ts b/apps/authoring-cli/src/captions.ts
+new file mode 100644
+index 0000000..d37391d
+--- /dev/null
++++ b/apps/authoring-cli/src/captions.ts
+@@ -0,0 +1,83 @@
++/** `transcribe` and `captions` commands. transcripts/ is never edited by hand; captions/ is. */
++import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
++import { join } from 'node:path';
++import {
++  analyzeVoiceOver, checkCaptionDoc, checkCaptions, checkTranscript, createCaptionDoc, packageCaptionContext,
++  regenerate, runTranscription, segmentTranscript, sha256, AuthoringError,
++  type BuildInput, type CaptionDoc, type DraftCaption, type Language,
++} from '@cas/authoring';
++import { createWhisperCppTranscriber } from './whisper.js';
++
++async function optionalJson(path: string): Promise<unknown> {
++  const text = await readFile(path, 'utf8').catch((e: NodeJS.ErrnoException) => {
++    if (e.code === 'ENOENT') return undefined;
++    throw e;
++  });
++  return text === undefined ? undefined : JSON.parse(text);
++}
++
++async function writeJson(folder: string, name: string, value: unknown): Promise<string> {
++  await mkdir(folder, { recursive: true });
++  const path = join(folder, name);
++  await writeFile(`${path}.tmp`, `${JSON.stringify(value, null, 2)}\n`);
++  await rename(`${path}.tmp`, path);
++  return path;
++}
++
++function recording(input: BuildInput, sceneId: string) {
++  const voice = input.voiceOvers.get(sceneId);
++  if (!voice) throw new Error(`cas.project.json has no voice-over for "${sceneId}"`);
++  return voice;
++}
++
++export async function transcribe(root: string, input: BuildInput, sceneId: string, options: { language: Language; binary?: string | undefined; model?: string | undefined }): Promise<void> {
++  const transcriber = createWhisperCppTranscriber(options);
++  const transcript = await runTranscription(transcriber, recording(input, sceneId).bytes, options.language);
++  // A failure above leaves the previous transcript in place.
++  console.log(`Written: ${await writeJson(join(root, 'transcripts'), `${sceneId}.json`, transcript)}`);
++}
++
++export async function makeCaptions(root: string, input: BuildInput, sceneId: string, replaceManual: boolean): Promise<void> {
++  const voice = recording(input, sceneId);
++  const voStart = voice.startFrame ?? 0;
++  const hash = await sha256(voice.bytes);
++  const context = packageCaptionContext(input.base, sceneId);
++  const durationMs = Math.ceil(analyzeVoiceOver(voice.bytes, context.fps).samples / 48);
++  const stored = await optionalJson(join(root, 'transcripts', `${sceneId}.json`));
++  if (!stored) throw new Error('Run `transcribe` first, or place a transcript in transcripts/');
++  const transcript = checkTranscript(stored, durationMs);
++  if (transcript.audioSha256 !== hash) throw new Error('The transcript belongs to a different recording');
++
++  const manifest = JSON.parse(new TextDecoder().decode(input.base.get('manifest.json'))) as { scenes: { id: string; path: string }[] };
++  const path = manifest.scenes.find((s) => s.id === sceneId)!.path;
++  const base = (JSON.parse(new TextDecoder().decode(input.base.get(path))) as { durationFrames: number }).durationFrames;
++  const duration = Math.max(base, voStart + analyzeVoiceOver(voice.bytes, context.fps).frames);
++
++  const previous = await optionalJson(join(root, 'captions', `${sceneId}.json`));
++  const next = createCaptionDoc(sceneId, hash, voStart, segmentTranscript(transcript, context, voStart, duration));
++  const doc = regenerate(previous === undefined ? undefined : checkCaptionDoc(previous), next, replaceManual);
++  console.log(`Written: ${await writeJson(join(root, 'captions'), `${sceneId}.json`, { ...doc, approved: false })}`);
++  for (const p of checkCaptions(doc.captions, context, duration)) console.log(`  caption ${p.index + 1} ${p.severity}: ${p.message}`);
++  console.log('Review the file, then set "approved": true to include it in the next build.');
++}
++
++/** Approved caption files, each checked against the recording it was made from. */
++export async function approvedCaptions(root: string, input: BuildInput): Promise<Map<string, DraftCaption[]>> {
++  const result = new Map<string, DraftCaption[]>();
++  for (const [sceneId, voice] of input.voiceOvers) {
++    // Unknown scene ids are reported by the build; never turn one into a path.
++    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(sceneId)) continue;
++    const stored = await optionalJson(join(root, 'captions', `${sceneId}.json`));
++    if (stored === undefined) continue;
++    const doc: CaptionDoc = checkCaptionDoc(stored);
++    if (doc.approved !== true) {
++      console.error(`Note: captions/${sceneId}.json is not approved and is left out.`);
++      continue;
++    }
++    if (doc.audioSha256 !== (await sha256(voice.bytes)) || doc.voStartFrame !== (voice.startFrame ?? 0)) {
++      throw new AuthoringError('CAPTIONS_INVALID', `captions/${sceneId}.json was made for a different recording or start frame`);
++    }
++    result.set(sceneId, doc.captions);
++  }
++  return result;
++}
+diff --git a/apps/authoring-cli/src/cli.ts b/apps/authoring-cli/src/cli.ts
+index 1b03e78..e5f2faf 100644
+--- a/apps/authoring-cli/src/cli.ts
++++ b/apps/authoring-cli/src/cli.ts
+@@ -1,8 +1,10 @@
+ #!/usr/bin/env node
+-/** `plan <project>` reports changes; `build <project>` writes build/v<N>/. No server, no network. */
++/** Local authoring over a project folder. No server, no network. */
+ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+ import { dirname, join, resolve } from 'node:path';
++import { parseArgs } from 'node:util';
+ import { AuthoringError, buildPackage, planBuild, type BuildInput, type PackageFiles } from '@cas/authoring';
++import { approvedCaptions, makeCaptions, transcribe } from './captions.js';
+ import { readProject } from './project.js';
+ 
+ async function exists(path: string): Promise<boolean> {
+@@ -46,19 +48,41 @@ async function write(root: string, input: BuildInput): Promise<void> {
+   console.log(`Written: ${join(out, `v${report.packageVersion}`)}`);
+ }
+ 
+-const [command, folder] = process.argv.slice(2);
+-if ((command !== 'plan' && command !== 'build') || !folder) {
+-  console.error('Usage: cas-authoring <plan|build> <project-folder>');
+-  process.exitCode = 2;
+-} else {
+-  try {
++const USAGE = `Usage:
++  cas-authoring plan <project>
++  cas-authoring build <project>
++  cas-authoring transcribe <project> <sceneId> [--language id|en|auto] [--whisper <whisper-cli>] [--model <ggml file>]
++  cas-authoring captions <project> <sceneId> [--replace-manual]`;
++
++try {
++  const { positionals, values } = parseArgs({
++    allowPositionals: true,
++    options: { language: { type: 'string', default: 'id' }, whisper: { type: 'string' }, model: { type: 'string' }, 'replace-manual': { type: 'boolean', default: false } },
++  });
++  const [command, folder, sceneId] = positionals;
++  const needsScene = command === 'transcribe' || command === 'captions';
++  const language = values.language;
++  if (!folder || !['plan', 'build', 'transcribe', 'captions'].includes(command ?? '') || (needsScene && !sceneId)
++    || (language !== 'id' && language !== 'en' && language !== 'auto')) {
++    console.error(USAGE);
++    process.exitCode = 2;
++  } else {
+     // pnpm runs scripts in the package folder; resolve against the folder the user was in.
+-    const { root, input } = await readProject(resolve(process.env['INIT_CWD'] ?? process.cwd(), folder));
+-    if (command === 'plan') console.log(JSON.stringify(await planBuild(input), null, 2));
+-    else await write(root, input);
+-  } catch (error) {
+-    console.error(error instanceof Error ? error.message : String(error));
+-    if (error instanceof AuthoringError) for (const i of error.issues.slice(0, 20)) console.error(`  ${i.code} ${i.file}${i.pointer}: ${i.message}`);
+-    process.exitCode = 1;
++    const here = process.env['INIT_CWD'] ?? process.cwd();
++    const { root, input } = await readProject(resolve(here, folder));
++    if (command === 'transcribe') {
++      const at = (path: string | undefined) => (path ? resolve(here, path) : undefined);
++      await transcribe(root, input, sceneId!, { language, binary: at(values.whisper ?? process.env['CAS_WHISPER_CLI']), model: at(values.model ?? process.env['CAS_WHISPER_MODEL']) });
++    } else if (command === 'captions') {
++      await makeCaptions(root, input, sceneId!, values['replace-manual']);
++    } else {
++      const full = { ...input, captions: await approvedCaptions(root, input) };
++      if (command === 'plan') console.log(JSON.stringify(await planBuild(full), null, 2));
++      else await write(root, full);
++    }
+   }
++} catch (error) {
++  console.error(error instanceof Error ? error.message : String(error));
++  if (error instanceof AuthoringError) for (const i of error.issues.slice(0, 20)) console.error(`  ${i.code} ${i.file}${i.pointer}: ${i.message}`);
++  process.exitCode = 1;
+ }
+diff --git a/apps/authoring-cli/src/whisper.ts b/apps/authoring-cli/src/whisper.ts
+new file mode 100644
+index 0000000..29d54f5
+--- /dev/null
++++ b/apps/authoring-cli/src/whisper.ts
+@@ -0,0 +1,74 @@
++/**
++ * Local whisper.cpp adapter. Runs a `whisper-cli` the user installed, with a model the user
++ * downloaded. No shell, no network, no download. Written against whisper.cpp c331e9c
++ * (examples/cli); NOT yet run against a real binary and model.
++ */
++import { execFile } from 'node:child_process';
++import { access, constants, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import { basename, join } from 'node:path';
++import { promisify } from 'node:util';
++import { AuthoringError, type TimedText, type Transcriber } from '@cas/authoring';
++
++const run = promisify(execFile);
++
++interface WhisperJson {
++  model?: { multilingual?: boolean };
++  params?: { translate?: boolean };
++  result?: { language?: string };
++  transcription?: { text: string; offsets: { from: number; to: number }; tokens?: { text: string; p: number }[] }[];
++}
++
++export function createWhisperCppTranscriber(paths: { binary?: string | undefined; model?: string | undefined }): Transcriber {
++  const { binary, model } = paths;
++  return {
++    id: 'whisper.cpp',
++    location: 'local',
++    async availability() {
++      if (!binary || !model) return { available: false, reason: 'Set --whisper <whisper-cli> and --model <ggml file>, or CAS_WHISPER_CLI and CAS_WHISPER_MODEL.' };
++      try {
++        await access(binary, constants.X_OK);
++        await access(model, constants.R_OK);
++        return { available: true };
++      } catch {
++        return { available: false, reason: `Cannot run "${binary}" or read "${model}".` };
++      }
++    },
++    async transcribe({ audio, language, signal }) {
++      const folder = await mkdtemp(join(tmpdir(), 'cas-whisper-'));
++      try {
++        const input = join(folder, 'voice.wav');
++        const output = join(folder, 'result');
++        await writeFile(input, audio, { mode: 0o600 });
++        // -ml 1 -sow: one word per segment. -ojf adds token probabilities. whisper resamples its own copy.
++        await run(binary!, ['-m', model!, '-f', input, '-l', language, '-ml', '1', '-sow', '-ojf', '-of', output, '-np'], {
++          maxBuffer: 16 * 1_048_576, timeout: 30 * 60_000, ...(signal ? { signal } : {}),
++        });
++        const json = JSON.parse(await readFile(`${output}.json`, 'utf8')) as WhisperJson;
++        if (json.params?.translate) throw new AuthoringError('TRANSCRIPTION_FAILED', 'The engine translated; CAS keeps the spoken language');
++        // An English-only model silently switches to English.
++        if (language !== 'en' && !json.model?.multilingual) throw new AuthoringError('TRANSCRIPTION_FAILED', 'This model is English only. Use a multilingual model.');
++        const units: TimedText[] = (json.transcription ?? []).map((segment) => {
++          const tokens = segment.tokens?.filter((t) => !t.text.startsWith('[_')) ?? [];
++          return {
++            text: segment.text,
++            startMs: segment.offsets.from,
++            endMs: segment.offsets.to,
++            ...(tokens.length ? { confidence: Math.max(0, Math.min(1, ...tokens.map((t) => t.p))) } : {}),
++          };
++        });
++        const detected = json.result?.language;
++        return {
++          level: 'word',
++          timing: 'estimated',
++          model: basename(model!),
++          units,
++          ...(detected ? { language: detected } : {}),
++          warnings: ['whisper.cpp word times are experimental estimates, partly interpolated. Check them against the audio.'],
++        };
++      } finally {
++        await rm(folder, { recursive: true, force: true });
++      }
++    },
++  };
++}
+diff --git a/apps/studio/README.md b/apps/studio/README.md
+index 9c2ec54..8c2d0ec 100644
+--- a/apps/studio/README.md
++++ b/apps/studio/README.md
+@@ -19,3 +19,7 @@ After changing a package, run `pnpm build` again. `pnpm --filter @cas/studio tes
+ ## Voice-over (A4)
+ 
+ The side panel takes one 48 kHz PCM WAV per scene, shows its analysis and the proposed changes, and creates a new package version after you confirm. Source and license are required. Everything stays in the tab and is lost on reload.
++
++## Captions (A5)
++
++For a scene with a voice-over: import the CLI's transcript (or add captions by hand), review and edit, preview on stage, then approve to create a new version. Studio runs no speech recognition and sends no audio anywhere.
+diff --git a/apps/studio/src/App.tsx b/apps/studio/src/App.tsx
+index ab2bdf3..5636452 100644
+--- a/apps/studio/src/App.tsx
++++ b/apps/studio/src/App.tsx
+@@ -1,15 +1,23 @@
+-import type { PackageFiles } from '@cas/scene-runtime';
+-import { useCallback, useState } from 'react';
++import { useCallback } from 'react';
++import { useAuthoring } from './authoring/useAuthoring.js';
++import { CaptionPanel } from './captions/CaptionPanel.js';
+ import { PreviewPage } from './preview/PreviewPage.js';
+ import { loadSampleFiles } from './sample.js';
+ import { VoiceOverPanel } from './voiceover/VoiceOverPanel.js';
+ 
+ export function App() {
+-  /** The generated version being previewed; null shows the source package. */
+-  const [built, setBuilt] = useState<PackageFiles | null>(null);
++  const authoring = useAuthoring();
++  const { built } = authoring;
+   const loadFiles = useCallback(
+     (signal: AbortSignal) => (built ? Promise.resolve(built) : loadSampleFiles(signal)),
+     [built],
+   );
+-  return <PreviewPage loadFiles={loadFiles} side={(pkg) => <VoiceOverPanel pkg={pkg} onBuilt={setBuilt} />} />;
++  return (
++    <PreviewPage loadFiles={loadFiles} side={(pkg) => (
++      <div className="space-y-8">
++        <VoiceOverPanel pkg={pkg} authoring={authoring} />
++        <CaptionPanel authoring={authoring} />
++      </div>
++    )} />
++  );
+ }
+diff --git a/apps/studio/src/authoring/useAuthoring.ts b/apps/studio/src/authoring/useAuthoring.ts
+new file mode 100644
+index 0000000..0d2cdc9
+--- /dev/null
++++ b/apps/studio/src/authoring/useAuthoring.ts
+@@ -0,0 +1,59 @@
++/** Everything authored in this tab. Lost on reload; every build starts from the source package. */
++import { sha256, type BuildInput, type CaptionDoc, type DraftCaption, type PackageFiles, type Transcript, type VoiceOverInput } from '@cas/authoring';
++import { useRef, useState } from 'react';
++import { loadSampleFiles, sampleAudioSources } from '../sample.js';
++
++type VoiceOvers = ReadonlyMap<string, VoiceOverInput>;
++
++export function useAuthoring() {
++  /** What the preview shows; null is the source package. */
++  const [built, setBuilt] = useState<PackageFiles | null>(null);
++  const [voiceOvers, setVoiceOvers] = useState<VoiceOvers>(new Map());
++  const [docs, setDocs] = useState<ReadonlyMap<string, CaptionDoc>>(new Map());
++  const [transcripts, setTranscripts] = useState<ReadonlyMap<string, Transcript>>(new Map());
++  /** Caption documents as the user approved them. */
++  const [accepted, setAccepted] = useState<ReadonlyMap<string, CaptionDoc>>(new Map());
++  const source = useRef<PackageFiles | null>(null);
++  /** Never goes down, so one version number never names two approved contents. */
++  const lastVersion = useRef(0);
++
++  const base = async () => (source.current ??= await loadSampleFiles(new AbortController().signal));
++
++  async function compose(nextVoiceOvers: VoiceOvers = voiceOvers, nextAccepted: ReadonlyMap<string, CaptionDoc> = accepted): Promise<BuildInput> {
++    const files = await base();
++    const captions = new Map<string, DraftCaption[]>();
++    for (const [sceneId, doc] of nextAccepted) {
++      const voice = nextVoiceOvers.get(sceneId);
++      // Captions belong to one recording at one position.
++      if (voice && doc.voStartFrame === (voice.startFrame ?? 0) && doc.audioSha256 === (await sha256(voice.bytes))) captions.set(sceneId, doc.captions);
++    }
++    const manifest = JSON.parse(new TextDecoder().decode(files.get('manifest.json'))) as { packageVersion: number };
++    return {
++      base: files, voiceOvers: nextVoiceOvers, captions, audioSources: sampleAudioSources,
++      packageVersion: Math.max(lastVersion.current, manifest.packageVersion) + 1,
++    };
++  }
++
++  return {
++    built, voiceOvers, docs, transcripts, accepted, base, compose,
++    setDoc: (doc: CaptionDoc) => setDocs((all) => new Map(all).set(doc.sceneId, doc)),
++    setTranscript: (sceneId: string, t: Transcript) => setTranscripts((all) => new Map(all).set(sceneId, t)),
++    /** Shows a draft on the stage without creating a version. */
++    preview: (files: PackageFiles) => setBuilt(files),
++    commit(files: PackageFiles, version: number, nextVoiceOvers: VoiceOvers, nextAccepted: ReadonlyMap<string, CaptionDoc>) {
++      lastVersion.current = version;
++      setVoiceOvers(nextVoiceOvers);
++      setAccepted(nextAccepted);
++      setBuilt(files);
++    },
++    reset() {
++      setBuilt(null);
++      setVoiceOvers(new Map());
++      setDocs(new Map());
++      setTranscripts(new Map());
++      setAccepted(new Map());
++    },
++  };
++}
++
++export type Authoring = ReturnType<typeof useAuthoring>;
+diff --git a/apps/studio/src/captions/CaptionPanel.tsx b/apps/studio/src/captions/CaptionPanel.tsx
+new file mode 100644
+index 0000000..9baae27
+--- /dev/null
++++ b/apps/studio/src/captions/CaptionPanel.tsx
+@@ -0,0 +1,230 @@
++/**
++ * Transcript import, caption review and approval. No speech recognition runs in the
++ * browser and no audio is sent anywhere: whisper.cpp runs through the local CLI.
++ */
++import {
++  addCaption, analyzeVoiceOver, buildPackage, checkCaptions, checkTranscript, createCaptionDoc, deleteCaption, editCaption,
++  hasManualEdits, mergeCaptions, packageCaptionContext, segmentTranscript, sha256, splitCaption,
++  type CaptionContext, type CaptionDoc, type DraftCaption, type Language, type Transcript,
++} from '@cas/authoring';
++import { useEffect, useRef, useState } from 'react';
++import type { Authoring } from '../authoring/useAuthoring.js';
++
++const field = 'w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-2 text-sm';
++const small = 'rounded-md bg-neutral-800 px-3 py-1.5 text-sm hover:bg-neutral-700 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-sky-400';
++const primary = 'rounded-md bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500 disabled:opacity-40';
++const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
++
++interface Scene {
++  id: string;
++  context: CaptionContext;
++  audioSha256: string;
++  voStartFrame: number;
++  durationFrames: number;
++  durationMs: number;
++}
++
++export function CaptionPanel({ authoring }: { authoring: Authoring }) {
++  const ids = [...authoring.voiceOvers.keys()];
++  const [chosen, setChosen] = useState('');
++  const sceneId = ids.includes(chosen) ? chosen : (ids[0] ?? '');
++  const voice = authoring.voiceOvers.get(sceneId);
++  const [scene, setScene] = useState<Scene | null>(null);
++  const [language, setLanguage] = useState<Language>('id');
++  /** A segmentation waiting for permission to replace manual edits. */
++  const [pending, setPending] = useState<CaptionDoc | null>(null);
++  const [error, setError] = useState('');
++  const [note, setNote] = useState('');
++  const [busy, setBusy] = useState(false);
++  const cursor = useRef(new Map<number, number>());
++
++  useEffect(() => {
++    let stale = false;
++    setScene(null);
++    setPending(null);
++    setError('');
++    setNote('');
++    if (!voice) return;
++    void (async () => {
++      try {
++        const base = await authoring.base();
++        const context = packageCaptionContext(base, sceneId);
++        const manifest = JSON.parse(new TextDecoder().decode(base.get('manifest.json'))) as { scenes: { id: string; path: string }[] };
++        const path = manifest.scenes.find((s) => s.id === sceneId)!.path;
++        const { durationFrames } = JSON.parse(new TextDecoder().decode(base.get(path))) as { durationFrames: number };
++        const analysis = analyzeVoiceOver(voice.bytes, context.fps);
++        const voStartFrame = voice.startFrame ?? 0;
++        const next = {
++          id: sceneId, context, voStartFrame, audioSha256: await sha256(voice.bytes),
++          durationFrames: Math.max(durationFrames, voStartFrame + analysis.frames), durationMs: Math.ceil(analysis.samples / 48),
++        };
++        if (!stale) setScene(next);
++      } catch (e) {
++        if (!stale) setError(message(e));
++      }
++    })();
++    return () => { stale = true; };
++  }, [sceneId, voice]);
++
++  const ready = scene?.id === sceneId ? scene : null;
++  const stored = authoring.docs.get(sceneId);
++  const stale = ready && stored && (stored.audioSha256 !== ready.audioSha256 || stored.voStartFrame !== ready.voStartFrame);
++  const doc = stale ? undefined : stored;
++  const transcript = authoring.transcripts.get(sceneId);
++  const current = transcript && ready && transcript.audioSha256 === ready.audioSha256 ? transcript : undefined;
++  const problems = doc && ready ? checkCaptions(doc.captions, ready.context, ready.durationFrames) : [];
++  const invalid = problems.some((p) => p.severity === 'error');
++  const approved = doc && JSON.stringify(authoring.accepted.get(sceneId)) === JSON.stringify(doc);
++  const status = busy ? 'Processing' : error ? 'Failed' : approved ? 'Completed' : doc ? 'Needs review' : 'Waiting';
++
++  /** Replaces the captions, or asks first if that would lose manual work. */
++  function offer(next: CaptionDoc) {
++    if (stored && hasManualEdits(stored)) setPending(next);
++    else authoring.setDoc(next);
++  }
++
++  function segment(from: Transcript, at: Scene) {
++    offer(createCaptionDoc(at.id, at.audioSha256, at.voStartFrame, segmentTranscript(from, at.context, at.voStartFrame, at.durationFrames)));
++  }
++
++  async function importTranscript(file: File | undefined) {
++    if (!file || !ready) return;
++    setError('');
++    setNote('');
++    setBusy(true);
++    try {
++      if (file.size > 4 * 1_048_576) throw new Error('The transcript file is larger than 4 MB.');
++      const next = checkTranscript(JSON.parse(await file.text()), ready.durationMs);
++      if (next.audioSha256 !== ready.audioSha256) throw new Error('This transcript was made from a different recording.');
++      authoring.setTranscript(ready.id, next);
++      segment(next, ready);
++    } catch (e) {
++      setError(message(e));
++    } finally {
++      setBusy(false);
++    }
++  }
++
++  async function build(approve: boolean) {
++    if (!doc) return;
++    setBusy(true);
++    setError('');
++    setNote('');
++    try {
++      const accepted = new Map(authoring.accepted).set(sceneId, doc);
++      const input = await authoring.compose(authoring.voiceOvers, accepted);
++      const { files, report } = await buildPackage(input);
++      if (approve) authoring.commit(files, report.packageVersion, authoring.voiceOvers, accepted);
++      else authoring.preview(files);
++      setNote(approve
++        ? `Version ${report.packageVersion} is loaded. Choose ${sceneId} and press Play.`
++        : `Draft on stage, not a version yet. Choose ${sceneId} and press Play.`);
++    } catch (e) {
++      setError(message(e));
++    } finally {
++      setBusy(false);
++    }
++  }
++
++  const change = (next: CaptionDoc) => { authoring.setDoc(next); setNote(''); };
++  const frameInput = (label: string, value: number, key: keyof Omit<DraftCaption, 'manual' | 'text'>, index: number, fps: number) => (
++    <label className="block">{label} frame ({(value / fps).toFixed(2)} s)
++      <input type="number" min={0} step={1} className={field} value={value}
++        onChange={(e) => change(editCaption(doc!, index, { [key]: Math.trunc(Number(e.target.value)) }))} />
++    </label>
++  );
++
++  return (
++    <section aria-label="Captions" className="space-y-3 text-sm">
++      <h2 className="text-base font-semibold">Captions</h2>
++      {!voice && <p className="text-neutral-400">Add a voice-over first.</p>}
++      {voice && (
++        <>
++          <p role="status">{status}</p>
++          <label className="block">Caption scene
++            <select className={field} value={sceneId} onChange={(e) => setChosen(e.target.value)}>
++              {ids.map((id) => <option key={id} value={id}>{id}</option>)}
++            </select>
++          </label>
++          <label className="block">Spoken language
++            <select className={field} value={language} onChange={(e) => setLanguage(e.target.value as Language)}>
++              <option value="id">Indonesian</option>
++              <option value="en">English</option>
++              <option value="auto">Detect automatically</option>
++            </select>
++          </label>
++          <div className="space-y-1 text-neutral-400">
++            <p>Engine: whisper.cpp on your computer. The browser cannot run it, and no cloud engine is set up, so your audio is not sent anywhere. Run it on your project folder, then import transcripts/{sceneId}.json.</p>
++            <code className="block break-all rounded bg-neutral-900 p-2">pnpm --filter @cas/authoring-cli cas transcribe &lt;project&gt; {sceneId} --language {language} --whisper &lt;whisper-cli&gt; --model &lt;model&gt;</code>
++          </div>
++          <label className="block">Transcript file
++            <input key={sceneId} type="file" accept=".json,application/json" className={field} disabled={!ready || busy}
++              onChange={(e) => { void importTranscript(e.target.files?.[0]); e.target.value = ''; }} />
++          </label>
++
++          {error && <p role="alert" className="rounded-md border border-red-800 bg-red-950 p-3">{error}</p>}
++          {stale && <p className="text-amber-400">The recording changed. The captions made for the old one are not used.</p>}
++          {pending && (
++            <div className="space-y-2 rounded-md border border-amber-700 p-3">
++              <p>You edited these captions by hand. Replacing them discards your changes.</p>
++              <div className="flex gap-2">
++                <button type="button" className={small} onClick={() => { change(pending); setPending(null); }}>Replace my edits</button>
++                <button type="button" className={small} onClick={() => setPending(null)}>Keep my edits</button>
++              </div>
++            </div>
++          )}
++
++          {current && (
++            <details>
++              <summary>{current.provider}, {current.model}: {current.units.length} {current.level === 'word' ? 'words' : 'segments'}{current.language ? `, language ${current.language}` : ''}</summary>
++              {current.warnings.map((w) => <p key={w} className="text-amber-400">{w}</p>)}
++              <ul className="max-h-40 overflow-auto tabular-nums">
++                {current.units.map((u, i) => (
++                  <li key={i}>{(u.startMs / 1000).toFixed(2)}–{(u.endMs / 1000).toFixed(2)} {u.text}{u.confidence === undefined ? '' : ` (${Math.round(u.confidence * 100)}%)`}</li>
++                ))}
++              </ul>
++              <button type="button" className={small} onClick={() => ready && segment(current, ready)}>Segment again</button>
++            </details>
++          )}
++
++          {doc && ready && doc.captions.map((caption, index) => (
++            <fieldset key={index} className="space-y-2 rounded-md border border-neutral-700 p-3">
++              <legend>Caption {index + 1}{caption.manual ? ', edited' : ''}</legend>
++              <textarea aria-label={`Text of caption ${index + 1}`} className={field} rows={Math.max(2, caption.text.split('\n').length)} value={caption.text}
++                onSelect={(e) => cursor.current.set(index, e.currentTarget.selectionStart)}
++                onChange={(e) => change(editCaption(doc, index, { text: e.target.value }))} />
++              <div className="grid grid-cols-2 gap-2">
++                {frameInput('Start', caption.startFrame, 'startFrame', index, ready.context.fps)}
++                {frameInput('End', caption.endFrame, 'endFrame', index, ready.context.fps)}
++              </div>
++              {problems.filter((p) => p.index === index).map((p) => (
++                <p key={p.message} className={p.severity === 'error' ? 'text-red-400' : 'text-amber-400'}>{p.message}</p>
++              ))}
++              <div className="flex flex-wrap gap-2">
++                <button type="button" className={small} title="Splits at the text cursor, halfway in time"
++                  onClick={() => change(splitCaption(doc, index, cursor.current.get(index) ?? Math.floor(caption.text.length / 2), ready.context))}>Split</button>
++                <button type="button" className={small} disabled={index === doc.captions.length - 1} onClick={() => change(mergeCaptions(doc, index, ready.context))}>Merge with next</button>
++                <button type="button" className={small} onClick={() => change(deleteCaption(doc, index))}>Delete</button>
++              </div>
++            </fieldset>
++          ))}
++
++          {ready && (
++            <button type="button" className={small}
++              onClick={() => change(addCaption(doc ?? createCaptionDoc(ready.id, ready.audioSha256, ready.voStartFrame), ready.context.fps))}>Add caption</button>
++          )}
++          {doc && (
++            <div className="space-y-2">
++              <p className="text-neutral-400">Approving replaces all captions of this scene.</p>
++              <div className="flex flex-wrap gap-2">
++                <button type="button" className={small} disabled={busy || invalid} onClick={() => void build(false)}>Preview on stage</button>
++                <button type="button" className={primary} disabled={busy || invalid || approved} onClick={() => void build(true)}>Approve and create version</button>
++              </div>
++            </div>
++          )}
++          {note && <p className="text-sky-400">{note}</p>}
++        </>
++      )}
++    </section>
++  );
++}
+diff --git a/apps/studio/src/voiceover/VoiceOverPanel.tsx b/apps/studio/src/voiceover/VoiceOverPanel.tsx
+index 0845b4e..1eaf520 100644
+--- a/apps/studio/src/voiceover/VoiceOverPanel.tsx
++++ b/apps/studio/src/voiceover/VoiceOverPanel.tsx
+@@ -3,10 +3,10 @@
+  * Every build starts from the source package; the user confirms before it is made.
+  */
+ import { MAX_WAV_BYTES, SAMPLE_RATE } from '@cas/audio';
+-import { buildPackage, planBuild, type BuildReport, type PackageFiles, type VoiceOverInput } from '@cas/authoring';
++import { buildPackage, planBuild, type BuildReport } from '@cas/authoring';
+ import type { RuntimePackage } from '@cas/scene-runtime';
+ import { useEffect, useRef, useState } from 'react';
+-import { loadSampleFiles, sampleAudioSources } from '../sample.js';
++import type { Authoring } from '../authoring/useAuthoring.js';
+ 
+ const field = 'w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-2 text-sm';
+ const button = 'rounded-md px-4 py-2 text-sm font-medium disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-sky-400';
+@@ -15,33 +15,29 @@ const seconds = (samples: number) => `${(samples / SAMPLE_RATE).toFixed(2)} s`;
+ 
+ interface Props {
+   pkg: RuntimePackage | undefined;
+-  onBuilt: (files: PackageFiles | null) => void;
++  authoring: Authoring;
+ }
+ 
+-export function VoiceOverPanel({ pkg, onBuilt }: Props) {
++export function VoiceOverPanel({ pkg, authoring }: Props) {
+   const [sceneId, setSceneId] = useState('');
+   const [file, setFile] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+   const [startFrame, setStartFrame] = useState(0);
+   const [source, setSource] = useState('');
+   const [license, setLicense] = useState('');
+-  const [applied, setApplied] = useState<ReadonlyMap<string, VoiceOverInput>>(new Map());
++  const applied = authoring.voiceOvers;
++  const [confirmReset, setConfirmReset] = useState(false);
+   const [plan, setPlan] = useState<BuildReport | null>(null);
+   const [error, setError] = useState('');
+   const [busy, setBusy] = useState(false);
+   const [done, setDone] = useState('');
+-  const base = useRef<PackageFiles | null>(null);
+-  /** Never goes down, so one version number never names two contents in a session. */
+-  const lastVersion = useRef(0);
+   const picker = useRef<HTMLInputElement>(null);
+ 
+   const target = sceneId || pkg?.scenes[0]?.id || '';
+ 
+-  const input = async () => {
+-    base.current ??= await loadSampleFiles(new AbortController().signal);
++  const input = () => {
+     const voiceOvers = new Map(applied);
+     if (file) voiceOvers.set(target, { bytes: file.bytes, startFrame, source, license });
+-    const version = Math.max(lastVersion.current, pkg!.manifest.packageVersion) + 1;
+-    return { base: base.current, voiceOvers, audioSources: sampleAudioSources, packageVersion: version };
++    return authoring.compose(voiceOvers);
+   };
+ 
+   useEffect(() => {
+@@ -88,11 +84,9 @@ export function VoiceOverPanel({ pkg, onBuilt }: Props) {
+     try {
+       const next = await input();
+       const { files, report } = await buildPackage(next);
+-      lastVersion.current = report.packageVersion;
+-      setApplied(next.voiceOvers);
+       clear();
+       setDone(`Version ${report.packageVersion} is loaded. Press Play to hear it.`);
+-      onBuilt(files);
++      authoring.commit(files, report.packageVersion, next.voiceOvers, authoring.accepted);
+     } catch (e) {
+       setError(message(e));
+     } finally {
+@@ -140,6 +134,7 @@ export function VoiceOverPanel({ pkg, onBuilt }: Props) {
+             <p key={c.id}>{c.id}: start {c.before.startFrame} → {c.after.startFrame}, length {c.before.durationFrames} → {c.after.durationFrames}.</p>
+           ))}
+           {plan.warnings.map((w) => <p key={w} className="text-amber-400">{w}</p>)}
++          {authoring.accepted.has(target) && <p className="text-amber-400">If the recording or start frame changed, the approved captions of this scene are left out until you review them again.</p>}
+           {plan.blockers.map((b) => <p key={b} className="text-red-400">{b}</p>)}
+           <button type="button" className={`${button} bg-sky-600 text-white hover:bg-sky-500`} disabled={busy || plan.blockers.length > 0} onClick={() => void apply()}>
+             Create version {plan.packageVersion}
+@@ -148,8 +143,14 @@ export function VoiceOverPanel({ pkg, onBuilt }: Props) {
+       )}
+ 
+       {applied.size > 0 && (
+-        <button type="button" className={`${button} bg-neutral-800 hover:bg-neutral-700`} onClick={() => { setApplied(new Map()); clear(); setDone(''); onBuilt(null); }}>
+-          Return to source package
++        <button type="button" className={`${button} bg-neutral-800 hover:bg-neutral-700`} onClick={() => {
++          if (!confirmReset) return setConfirmReset(true);
++          setConfirmReset(false);
++          authoring.reset();
++          clear();
++          setDone('');
++        }}>
++          {confirmReset ? 'Discard all recordings and captions' : 'Return to source package'}
+         </button>
+       )}
+     </section>
+diff --git a/docs/AUDIO_ENGINE.md b/docs/AUDIO_ENGINE.md
+index 7db41eb..9f3d248 100644
+--- a/docs/AUDIO_ENGINE.md
++++ b/docs/AUDIO_ENGINE.md
+@@ -95,6 +95,17 @@ Manual listening check (owner), with `pnpm --filter @cas/studio dev`:
+ - **Tests:** fake transcriber; alignment and segmentation units; a test that fails on network use.
+ - **Docs:** privacy and setup guide, licenses of the adapter and model.
+ 
++**Status:** implemented, **not yet tested**. Build and typecheck pass. The whisper.cpp adapter has never run against a binary and model, and the Indonesian evaluation this phase asked for has not been done, so no provider or model is chosen. Choices made while implementing:
++- Times are whole milliseconds; frames follow ADR-005.
++- whisper.cpp runs only through the CLI (`-ml 1 -sow -ojf`); its word times are marked `estimated`. Studio imports the transcript file.
++- No cloud provider exists. `runTranscription` refuses one without per-run consent; a consent dialog is still to be built with the first provider.
++- Zero-length or overlapping words are merged with a neighbour; no time is divided or invented.
++- Segmentation: at most 2 lines of 86% stage width, 1 to 6 s, break on a 600 ms pause or sentence end. Manual text may use 6 lines.
++- Line width uses the package font's advances without kerning.
++- There is no script alignment yet.
++- `scene-runtime` gains the `./font` export for authoring; its pictures do not change.
++- whisper.cpp is MIT licensed and is not redistributed; model licenses must be checked when one is chosen.
++
+ ### A6: SFX library
+ - **Scope:** catalog schema, first licensed set, list and preview in the CLI.
+ - **Accept:** every entry has source, license, proof and a matching hash; files meet the WAV rules.
+diff --git a/docs/TEST_PLAN.md b/docs/TEST_PLAN.md
+index 4e78b18..5de83a3 100644
+--- a/docs/TEST_PLAN.md
++++ b/docs/TEST_PLAN.md
+@@ -101,6 +101,8 @@ ADR-004 to 006. "Now" and "A1" cases are automated; the others are written with
+ 
+ E4-E8, P3 and F1 are implemented in `packages/authoring` but **not automated yet**.
+ 
++Transcription, segmentation and manual-editing cases (A5) are **not automated yet**.
++
+ ## Audio preview cases (A2)
+ S cases use a fake audio device (`packages/scene-runtime/tests/audio-transport.test.ts`). B cases use Chromium's Web Audio (`tests/browser/audio.test.ts`). Speaker output and waiting for autoplay permission in a real browser are checked by hand.
+ 
+diff --git a/packages/authoring/package.json b/packages/authoring/package.json
+index be4062f..1fec3d2 100644
+--- a/packages/authoring/package.json
++++ b/packages/authoring/package.json
+@@ -3,12 +3,24 @@
+   "version": "0.1.0",
+   "private": true,
+   "type": "module",
+-  "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
++  "exports": {
++    ".": {
++      "types": "./dist/index.d.ts",
++      "default": "./dist/index.js"
++    }
++  },
+   "scripts": {
+     "build": "tsc -p tsconfig.json",
+     "typecheck": "tsc -p tsconfig.json --noEmit",
+     "test": "vitest run --passWithNoTests"
+   },
+-  "dependencies": { "@cas/audio": "workspace:*", "@cas/contracts": "workspace:*" },
+-  "devDependencies": { "typescript": "5.9.3", "vitest": "3.2.7" }
++  "dependencies": {
++    "@cas/audio": "workspace:*",
++    "@cas/contracts": "workspace:*",
++    "@cas/scene-runtime": "workspace:*"
++  },
++  "devDependencies": {
++    "typescript": "5.9.3",
++    "vitest": "3.2.7"
++  }
+ }
+diff --git a/packages/authoring/src/build.ts b/packages/authoring/src/build.ts
+index a14a65c..69cf3dd 100644
+--- a/packages/authoring/src/build.ts
++++ b/packages/authoring/src/build.ts
+@@ -4,7 +4,9 @@
+  */
+ import { validateDocuments, type Asset, type Issue, type Manifest, type PackageDocuments, type Scene } from '@cas/contracts';
+ import { analyzeVoiceOver, type VoiceOverAnalysis } from './analyze.js';
++import { captionContext, checkCaptions, type CaptionContext, type CaptionStyle, type DraftCaption } from './captions.js';
+ import { AuthoringError } from './errors.js';
++import { sha256 } from './hash.js';
+ 
+ export type PackageFiles = ReadonlyMap<string, Uint8Array>;
+ type Cue = Scene['audio'][number];
+@@ -26,6 +28,8 @@ export interface BuildInput {
+   voiceOvers: ReadonlyMap<string, VoiceOverInput>;
+   /** Provenance of audio assets already in the base, by asset id. */
+   audioSources?: Readonly<Record<string, Provenance>>;
++  /** Accepted caption sets by scene id. Each replaces that scene's captions (ADR-005). */
++  captions?: ReadonlyMap<string, readonly DraftCaption[]>;
+   /** Default: base version + 1. Must be greater than the base version. */
+   packageVersion?: number;
+ }
+@@ -60,11 +64,6 @@ export interface BuildReport {
+   blockers: string[];
+ }
+ 
+-async function sha256(bytes: Uint8Array): Promise<string> {
+-  const digest = await globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
+-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+-}
+-
+ const json = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
+ const timing = ({ startFrame, durationFrames }: Cue) => ({ startFrame, durationFrames });
+ const cell = (text: string) => text.replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|');
+@@ -76,7 +75,26 @@ function validate(files: PackageFiles, code: 'BASE_INVALID' | 'RESULT_INVALID'):
+   throw new AuthoringError(code, `${code === 'BASE_INVALID' ? 'The source package is invalid' : 'The change would break Package 1.0'}: ${first?.code} ${first?.message}`, result.errors);
+ }
+ 
+-async function compose({ base, voiceOvers, audioSources = {}, packageVersion }: BuildInput): Promise<{ files: Map<string, Uint8Array>; report: BuildReport }> {
++/** Style of the scene's first caption, else the package's, else a default with its first font. */
++function contextFor(files: PackageFiles, documents: PackageDocuments, sceneId: string): CaptionContext {
++  const { manifest, assetIndex, scenes } = documents;
++  const scene = scenes.find((s) => s.id === sceneId);
++  if (!scene) throw new AuthoringError('SCENE_UNKNOWN', `Unknown scene "${sceneId}"`);
++  const found = scene.captions[0] ?? scenes.flatMap((s) => s.captions)[0];
++  const fontAssetId = found?.fontAssetId ?? assetIndex.assets.find((a) => a.type === 'font')?.id;
++  const font = assetIndex.assets.find((a) => a.id === fontAssetId);
++  if (!fontAssetId || !font) throw new AuthoringError('CAPTIONS_INVALID', 'The package has no font for captions');
++  const style: CaptionStyle = found
++    ? { fontAssetId, fontSize: found.fontSize, color: found.color, y: found.y, ...(found.outlineColor === undefined ? {} : { outlineColor: found.outlineColor }) }
++    : { fontAssetId, fontSize: 58, color: '#ffffff', outlineColor: '#000000', y: Math.round(manifest.stage.height * 0.75) };
++  return captionContext(files.get(font.path)!, style, manifest.fps, manifest.stage);
++}
++
++export function packageCaptionContext(base: PackageFiles, sceneId: string): CaptionContext {
++  return contextFor(base, validate(base, 'BASE_INVALID').documents, sceneId);
++}
++
++async function compose({ base, voiceOvers, captions = new Map(), audioSources = {}, packageVersion }: BuildInput): Promise<{ files: Map<string, Uint8Array>; report: BuildReport }> {
+   // validateDocuments parses fresh objects, so editing them cannot touch the base.
+   const { documents } = validate(base, 'BASE_INVALID');
+   const { manifest, assetIndex, scenes } = documents;
+@@ -89,6 +107,9 @@ async function compose({ base, voiceOvers, audioSources = {}, packageVersion }:
+   for (const sceneId of voiceOvers.keys()) {
+     if (!scenes.some((s) => s.id === sceneId)) throw new AuthoringError('SCENE_UNKNOWN', `Unknown scene "${sceneId}"`);
+   }
++  for (const sceneId of captions.keys()) {
++    if (!voiceOvers.has(sceneId)) throw new AuthoringError('CAPTIONS_INVALID', `Captions for "${sceneId}" need a voice-over in the same build`);
++  }
+   const version = packageVersion ?? manifest.packageVersion + 1;
+   if (!Number.isInteger(version) || version <= manifest.packageVersion) {
+     throw new AuthoringError('ID_CONFLICT', `packageVersion must be greater than ${manifest.packageVersion}`);
+@@ -152,6 +173,16 @@ async function compose({ base, voiceOvers, audioSources = {}, packageVersion }:
+ 
+     const transition = manifest.scenes[index]!.transitionOut;
+     const fade = transition?.type === 'fade' ? transition.durationFrames : 0;
++    const accepted = captions.get(scene.id);
++    if (accepted) {
++      const context = contextFor(base, documents, scene.id);
++      const problem = checkCaptions(accepted, context, duration).find((p) => p.severity === 'error');
++      if (problem) throw new AuthoringError('CAPTIONS_INVALID', `${scene.id}, caption ${problem.index + 1}: ${problem.message}`);
++      scene.captions = accepted.map((c, n) => ({
++        id: `tc-${n + 1}`, startFrame: c.startFrame, durationFrames: c.endFrame - c.startFrame, text: c.text, ...context.style,
++      }));
++    }
++
+     const change: SceneChange = {
+       sceneId: scene.id, analysis, voStartFrame: voStart, baseDurationFrames: baseDuration,
+       durationFrames: duration, heldFrames: delta, extendedCues,
+diff --git a/packages/authoring/src/captions.ts b/packages/authoring/src/captions.ts
+new file mode 100644
+index 0000000..9259e35
+--- /dev/null
++++ b/packages/authoring/src/captions.ts
+@@ -0,0 +1,258 @@
++/**
++ * Caption segmentation, manual editing and checks. Frames are local to the scene and
++ * intervals are half-open. Pure functions: the same input gives the same captions.
++ */
++import type { Caption } from '@cas/contracts';
++import { fontAdvances, parseFont } from '@cas/scene-runtime/font';
++import { AuthoringError } from './errors.js';
++import type { Transcript } from './transcript.js';
++
++export interface DraftCaption {
++  text: string;
++  startFrame: number;
++  endFrame: number;
++  /** True once a person changed or made it. */
++  manual: boolean;
++}
++
++export interface CaptionDoc {
++  schemaVersion: '1.0.0';
++  sceneId: string;
++  audioSha256: string;
++  voStartFrame: number;
++  captions: DraftCaption[];
++  /** As segmentation produced them; any difference is a manual edit, deletions included. */
++  generated: DraftCaption[];
++  /** CLI only: `build` uses the captions once this is true. */
++  approved?: boolean;
++}
++
++export type CaptionStyle = Pick<Caption, 'fontAssetId' | 'fontSize' | 'color' | 'outlineColor' | 'y'>;
++
++export interface CaptionContext {
++  fps: number;
++  stage: { width: number; height: number };
++  style: CaptionStyle;
++  /** Width of one line in stage pixels. */
++  measure(line: string): number;
++  hasGlyph(codePoint: number): boolean;
++}
++
++export const SEGMENTATION = Object.freeze({
++  /** Preferred lines per caption; manual text may use up to 6. */
++  maxLines: 2,
++  /** Fraction of the stage width a line may fill. */
++  maxLineWidth: 0.86,
++  maxChars: 200,
++  pauseMs: 600,
++  minMs: 1000,
++  maxMs: 6000,
++  maxCharsPerSecond: 20,
++});
++export type Segmentation = { [K in keyof typeof SEGMENTATION]: number };
++
++export function captionContext(
++  font: Uint8Array,
++  style: CaptionStyle,
++  fps: number,
++  stage: { width: number; height: number },
++): CaptionContext {
++  const info = parseFont(font);
++  let advance: (codePoint: number) => number;
++  try {
++    advance = fontAdvances(font);
++  } catch {
++    advance = () => 0.6; // Unreadable metrics: a wide estimate.
++  }
++  return {
++    fps, stage, style,
++    measure: (line) => [...line].reduce((sum, c) => sum + advance(c.codePointAt(0)!) * style.fontSize, 0),
++    hasGlyph: (codePoint) => info.has(codePoint),
++  };
++}
++
++/** ADR-005: start rounds down, end rounds up. Integer arithmetic on whole milliseconds. */
++export const startFrameOf = (ms: number, fps: number, voStart: number) => voStart + Math.floor((ms * fps) / 1000);
++export const endFrameOf = (ms: number, fps: number, voStart: number) => voStart + Math.floor((ms * fps + 999) / 1000);
++
++/** Greedy line filling at word boundaries. A single word wider than a line stays whole. */
++export function wrap(text: string, context: CaptionContext, limits: Segmentation = SEGMENTATION): string[] {
++  const max = context.stage.width * limits.maxLineWidth;
++  const lines: string[] = [];
++  for (const word of text.split(/\s+/).filter(Boolean)) {
++    const last = lines[lines.length - 1];
++    if (last !== undefined && context.measure(`${last} ${word}`) <= max) lines[lines.length - 1] = `${last} ${word}`;
++    else lines.push(word);
++  }
++  return lines;
++}
++
++interface Group {
++  words: string[];
++  startMs: number;
++  endMs: number;
++}
++
++export function segmentTranscript(
++  transcript: Transcript,
++  context: CaptionContext,
++  voStartFrame: number,
++  sceneFrames: number,
++  limits: Segmentation = SEGMENTATION,
++): DraftCaption[] {
++  const fits = (words: string[]) => {
++    const text = words.join(' ');
++    return text.length <= limits.maxChars && wrap(text, context, limits).length <= limits.maxLines;
++  };
++  const groups: Group[] = [];
++  let open: Group | undefined;
++  for (const unit of transcript.units) {
++    // A segment has no inner times, so it is never split here.
++    if (transcript.level === 'segment') {
++      groups.push({ words: [unit.text], startMs: unit.startMs, endMs: unit.endMs });
++      continue;
++    }
++    if (open) {
++      const last = open.words[open.words.length - 1]!;
++      const long = open.endMs - open.startMs >= limits.minMs;
++      const boundary = unit.startMs - open.endMs >= limits.pauseMs
++        || (long && /[.!?…]["'”’)]*$/.test(last))
++        || (long && /[,;:]$/.test(last) && open.words.join(' ').length > 30)
++        || unit.endMs - open.startMs > limits.maxMs
++        || !fits([...open.words, unit.text]);
++      if (boundary) open = undefined;
++    }
++    if (open) {
++      open.words.push(unit.text);
++      open.endMs = unit.endMs;
++    } else {
++      open = { words: [unit.text], startMs: unit.startMs, endMs: unit.endMs };
++      groups.push(open);
++    }
++  }
++
++  // Merge a too-short group into the one before when that stays readable and crosses no pause.
++  const merged: Group[] = [];
++  for (const group of groups) {
++    const before = merged[merged.length - 1];
++    if (transcript.level === 'word' && before && group.endMs - group.startMs < limits.minMs
++      && group.startMs - before.endMs < limits.pauseMs && group.endMs - before.startMs <= limits.maxMs && fits([...before.words, ...group.words])) {
++      before.words.push(...group.words);
++      before.endMs = group.endMs;
++    } else merged.push({ ...group, words: [...group.words] });
++  }
++
++  const { fps } = context;
++  const minFrames = endFrameOf(limits.minMs, fps, 0);
++  const captions = merged.map((g): DraftCaption => ({
++    text: wrap(g.words.join(' '), context, limits).join('\n'),
++    startFrame: startFrameOf(g.startMs, fps, voStartFrame),
++    endFrame: endFrameOf(g.endMs, fps, voStartFrame),
++    manual: false,
++  }));
++  captions.forEach((caption, i) => {
++    const next = captions[i + 1];
++    const room = Math.min(next?.startFrame ?? sceneFrames, sceneFrames);
++    // Display time may run into silence; speech times are not changed.
++    caption.endFrame = Math.min(Math.max(caption.endFrame, caption.startFrame + minFrames), room);
++    // Rounding can leave two captions on one frame; the later one then starts after it.
++    if (caption.endFrame <= caption.startFrame) caption.endFrame = caption.startFrame + 1;
++    if (next && next.startFrame < caption.endFrame) {
++      next.startFrame = caption.endFrame;
++      next.endFrame = Math.max(next.endFrame, next.startFrame + 1);
++    }
++  });
++  return captions;
++}
++
++export interface CaptionProblem {
++  index: number;
++  severity: 'error' | 'warning';
++  message: string;
++}
++
++export function checkCaptions(captions: readonly DraftCaption[], context: CaptionContext, sceneFrames: number): CaptionProblem[] {
++  const problems: CaptionProblem[] = [];
++  captions.forEach((c, index) => {
++    const add = (severity: CaptionProblem['severity'], message: string) => problems.push({ index, severity, message });
++    const lines = c.text.split('\n');
++    if (!c.text.trim() || c.text.length > 200) add('error', 'Text must be 1 to 200 characters.');
++    if (lines.length > 6) add('error', 'At most 6 lines.');
++    if (!Number.isInteger(c.startFrame) || !Number.isInteger(c.endFrame) || c.startFrame < 0 || c.endFrame <= c.startFrame) add('error', 'End must be after start.');
++    if (c.endFrame > sceneFrames) add('error', `Ends after the scene (${sceneFrames} frames).`);
++    const previous = captions[index - 1];
++    if (previous && c.startFrame < previous.endFrame) add('error', 'Overlaps the caption before it.');
++    const missing = [...c.text].find((ch) => ch !== '\n' && !context.hasGlyph(ch.codePointAt(0)!));
++    if (missing) add('error', `The font has no glyph for U+${missing.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}.`);
++    if (lines.some((line) => context.measure(line) > context.stage.width)) add('warning', 'A line is wider than the stage. Add a line break.');
++    if (context.style.y + lines.length * 1.25 * context.style.fontSize > context.stage.height) add('warning', 'The text runs below the stage.');
++    const seconds = (c.endFrame - c.startFrame) / context.fps;
++    if (seconds > 0 && seconds * 1000 < SEGMENTATION.minMs) add('warning', 'Shown for under 1 second.');
++    else if (seconds > 0 && c.text.length / seconds > SEGMENTATION.maxCharsPerSecond) add('warning', 'May be too fast to read.');
++  });
++  return problems;
++}
++
++export function createCaptionDoc(sceneId: string, audioSha256: string, voStartFrame: number, generated: DraftCaption[] = []): CaptionDoc {
++  return { schemaVersion: '1.0.0', sceneId, audioSha256, voStartFrame, captions: structuredClone(generated), generated };
++}
++
++export const hasManualEdits = (doc: CaptionDoc) => JSON.stringify(doc.captions) !== JSON.stringify(doc.generated);
++
++/** A new segmentation or transcription. Manual work is replaced only when asked for explicitly. */
++export function regenerate(previous: CaptionDoc | undefined, next: CaptionDoc, replaceManual = false): CaptionDoc {
++  if (previous && hasManualEdits(previous) && !replaceManual) {
++    throw new AuthoringError('MANUAL_EDITS', 'These captions were edited by hand. Confirm that they may be replaced.');
++  }
++  return next;
++}
++
++const withCaptions = (doc: CaptionDoc, captions: DraftCaption[]): CaptionDoc => ({ ...doc, captions, approved: false });
++
++export function editCaption(doc: CaptionDoc, index: number, change: Partial<Omit<DraftCaption, 'manual'>>): CaptionDoc {
++  return withCaptions(doc, doc.captions.map((c, i) => (i === index ? { ...c, ...change, manual: true } : c)));
++}
++
++export function addCaption(doc: CaptionDoc, fps: number): CaptionDoc {
++  const startFrame = doc.captions[doc.captions.length - 1]?.endFrame ?? doc.voStartFrame;
++  return withCaptions(doc, [...doc.captions, { text: 'Teks', startFrame, endFrame: startFrame + fps, manual: true }]);
++}
++
++export const deleteCaption = (doc: CaptionDoc, index: number) => withCaptions(doc, doc.captions.filter((_, i) => i !== index));
++
++export function mergeCaptions(doc: CaptionDoc, index: number, context: CaptionContext): CaptionDoc {
++  const a = doc.captions[index];
++  const b = doc.captions[index + 1];
++  if (!a || !b) return doc;
++  const merged = { text: wrap(`${a.text} ${b.text}`, context).join('\n'), startFrame: a.startFrame, endFrame: b.endFrame, manual: true };
++  return withCaptions(doc, [...doc.captions.slice(0, index), merged, ...doc.captions.slice(index + 2)]);
++}
++
++/** Splits at the word boundary nearest `cursor`. The time is the user's: by default the middle. */
++export function splitCaption(doc: CaptionDoc, index: number, cursor: number, context: CaptionContext, atFrame?: number): CaptionDoc {
++  const caption = doc.captions[index];
++  if (!caption) return doc;
++  const boundaries = [...caption.text.matchAll(/\s+/g)].map((m) => m.index);
++  const at = boundaries.sort((a, b) => Math.abs(a - cursor) - Math.abs(b - cursor))[0];
++  const frame = atFrame ?? Math.floor((caption.startFrame + caption.endFrame) / 2);
++  if (at === undefined || frame <= caption.startFrame || frame >= caption.endFrame) return doc;
++  const part = (text: string, startFrame: number, endFrame: number) => ({ text: wrap(text, context).join('\n'), startFrame, endFrame, manual: true });
++  return withCaptions(doc, [
++    ...doc.captions.slice(0, index),
++    part(caption.text.slice(0, at), caption.startFrame, frame),
++    part(caption.text.slice(at), frame, caption.endFrame),
++    ...doc.captions.slice(index + 1),
++  ]);
++}
++
++/** Strict reading of a captions file edited by hand. */
++export function checkCaptionDoc(value: unknown): CaptionDoc {
++  const d = value as Partial<CaptionDoc> | null;
++  const list = (v: unknown) => Array.isArray(v) && v.length <= 200 && v.every((c: Partial<DraftCaption> | null) =>
++    typeof c?.text === 'string' && Number.isInteger(c.startFrame) && Number.isInteger(c.endFrame) && typeof c.manual === 'boolean');
++  if (d?.schemaVersion !== '1.0.0' || typeof d.sceneId !== 'string' || typeof d.audioSha256 !== 'string'
++    || !Number.isInteger(d.voStartFrame) || !list(d.captions) || !list(d.generated)) {
++    throw new AuthoringError('CAPTIONS_INVALID', 'The captions file is not in the expected form');
++  }
++  return d as CaptionDoc;
++}
+diff --git a/packages/authoring/src/errors.ts b/packages/authoring/src/errors.ts
+index 34f7f5a..6e24de9 100644
+--- a/packages/authoring/src/errors.ts
++++ b/packages/authoring/src/errors.ts
+@@ -8,7 +8,13 @@ export type AuthoringErrorCode =
+   | 'ID_CONFLICT'
+   | 'LIMIT_DURATION'
+   | 'RESULT_INVALID'
+-  | 'METADATA_MISSING';
++  | 'METADATA_MISSING'
++  | 'TRANSCRIPT_INVALID'
++  | 'TRANSCRIBER_UNAVAILABLE'
++  | 'TRANSCRIPTION_FAILED'
++  | 'CONSENT_REQUIRED'
++  | 'CAPTIONS_INVALID'
++  | 'MANUAL_EDITS';
+ 
+ export class AuthoringError extends Error {
+   override readonly name = 'AuthoringError';
+diff --git a/packages/authoring/src/hash.ts b/packages/authoring/src/hash.ts
+new file mode 100644
+index 0000000..899bb5d
+--- /dev/null
++++ b/packages/authoring/src/hash.ts
+@@ -0,0 +1,4 @@
++export async function sha256(bytes: Uint8Array): Promise<string> {
++  const digest = await globalThis.crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
++  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
++}
+diff --git a/packages/authoring/src/index.ts b/packages/authoring/src/index.ts
+index fdef040..bc1cd6a 100644
+--- a/packages/authoring/src/index.ts
++++ b/packages/authoring/src/index.ts
+@@ -1,3 +1,8 @@
+ export { analyzeVoiceOver, SILENCE_THRESHOLD_DB, MIN_SILENCE_SAMPLES, type SampleRange, type VoiceOverAnalysis } from './analyze.js';
+ export { buildPackage, planBuild, type BuildInput, type BuildReport, type CueChange, type PackageFiles, type Provenance, type SceneChange, type VoiceOverInput } from './build.js';
+ export { AuthoringError, type AuthoringErrorCode } from './errors.js';
++export { packageCaptionContext } from './build.js';
++export { sha256 } from './hash.js';
++export { checkTranscript, END_TOLERANCE_MS, type Language, type TimedText, type Transcript } from './transcript.js';
++export { createMockTranscriber, runTranscription, type CloudConsent, type Transcriber, type TranscriberResult, type TranscriptionRequest } from './transcriber.js';
++export * from './captions.js';
+diff --git a/packages/authoring/src/transcriber.ts b/packages/authoring/src/transcriber.ts
+new file mode 100644
+index 0000000..6d77bad
+--- /dev/null
++++ b/packages/authoring/src/transcriber.ts
+@@ -0,0 +1,71 @@
++/** The only way a transcription is started. Enforces per-run consent for anything that leaves the machine. */
++import { parseWav, SAMPLE_RATE } from '@cas/audio';
++import { AuthoringError } from './errors.js';
++import { sha256 } from './hash.js';
++import { checkTranscript, type Language, type Transcript } from './transcript.js';
++
++export interface TranscriptionRequest {
++  /** The voice-over file as ingested. */
++  audio: Uint8Array;
++  sampleRate: 48_000;
++  channels: 1 | 2;
++  language: Language;
++  signal?: AbortSignal;
++}
++
++export type TranscriberResult = Pick<Transcript, 'level' | 'timing' | 'model' | 'units'> & { language?: string; warnings?: string[] };
++
++export interface Transcriber {
++  readonly id: string;
++  readonly location: 'local' | 'cloud';
++  /** For `cloud`: who receives the audio, as shown to the user. */
++  readonly recipient?: string;
++  availability(): Promise<{ available: true } | { available: false; reason: string }>;
++  transcribe(request: TranscriptionRequest): Promise<TranscriberResult>;
++}
++
++/** Given by the user for one run, one provider and one file. Never stored. */
++export interface CloudConsent {
++  provider: string;
++  audioSha256: string;
++}
++
++export async function runTranscription(
++  transcriber: Transcriber,
++  audio: Uint8Array,
++  language: Language,
++  options: { consent?: CloudConsent; signal?: AbortSignal } = {},
++): Promise<Transcript> {
++  const wav = parseWav(audio);
++  const audioSha256 = await sha256(audio);
++  const { consent, signal } = options;
++  if (transcriber.location === 'cloud' && (consent?.provider !== transcriber.id || consent.audioSha256 !== audioSha256)) {
++    throw new AuthoringError('CONSENT_REQUIRED', `Sending this recording to ${transcriber.recipient ?? transcriber.id} needs your consent for this run`);
++  }
++  const availability = await transcriber.availability();
++  if (!availability.available) throw new AuthoringError('TRANSCRIBER_UNAVAILABLE', availability.reason);
++
++  let result: TranscriberResult;
++  try {
++    result = await transcriber.transcribe({ audio, sampleRate: SAMPLE_RATE as 48_000, channels: wav.channels, language, ...(signal ? { signal } : {}) });
++  } catch (error) {
++    if (error instanceof AuthoringError) throw error;
++    // No fallback to another provider: the caller decides what happens next.
++    throw new AuthoringError('TRANSCRIPTION_FAILED', error instanceof Error ? error.message : String(error));
++  }
++  return checkTranscript(
++    { ...result, schemaVersion: '1.0.0', provider: transcriber.id, requestedLanguage: language, audioSha256 },
++    Math.ceil((wav.length * 1000) / SAMPLE_RATE),
++  );
++}
++
++/** For tests and development only: returns fixed data and recognises nothing. */
++export function createMockTranscriber(result: TranscriberResult, location: 'local' | 'cloud' = 'local'): Transcriber {
++  return {
++    id: 'mock',
++    location,
++    ...(location === 'cloud' ? { recipient: 'mock cloud' } : {}),
++    availability: async () => ({ available: true }),
++    transcribe: async () => structuredClone(result),
++  };
++}
+diff --git a/packages/authoring/src/transcript.ts b/packages/authoring/src/transcript.ts
+new file mode 100644
+index 0000000..4b43dea
+--- /dev/null
++++ b/packages/authoring/src/transcript.ts
+@@ -0,0 +1,112 @@
++/** Provider-neutral transcript. Times are whole milliseconds from the start of the recording. */
++import { AuthoringError } from './errors.js';
++
++export type Language = 'id' | 'en' | 'auto';
++
++export interface TimedText {
++  text: string;
++  startMs: number;
++  endMs: number;
++  /** 0 to 1, only if the provider gives one. */
++  confidence?: number;
++}
++
++export interface Transcript {
++  schemaVersion: '1.0.0';
++  /** `segment` results are never presented as word times. */
++  level: 'word' | 'segment';
++  /** `estimated`: the provider derives or interpolates times; they need review. */
++  timing: 'estimated' | 'provider';
++  provider: string;
++  model: string;
++  requestedLanguage: Language;
++  /** What was detected or used, if the provider says. */
++  language?: string;
++  /** Hash of the recording this belongs to. */
++  audioSha256: string;
++  units: TimedText[];
++  warnings: string[];
++}
++
++/** Providers round the last end up; more than this past the audio is a wrong result. */
++export const END_TOLERANCE_MS = 200;
++
++const invalid = (message: string) => new AuthoringError('TRANSCRIPT_INVALID', message);
++const isText = (v: unknown): v is string => typeof v === 'string' && v.length <= 2000;
++
++/**
++ * Checks untrusted transcript data and applies the timing rules:
++ * - non-integer, negative, out of order, or starting at or past the end: rejected;
++ * - an end up to 200 ms past the audio is clamped;
++ * - a unit with no length, or overlapping the one before, is merged with its neighbour.
++ *   The merged span is the union of real times; no time is ever invented.
++ */
++export function checkTranscript(value: unknown, durationMs: number): Transcript {
++  const t = value as Partial<Transcript> | null;
++  if (typeof t !== 'object' || t === null) throw invalid('The transcript is not an object');
++  const { level, timing, provider, model, requestedLanguage, language, audioSha256, units, warnings = [] } = t;
++  if (t.schemaVersion !== '1.0.0') throw invalid('Unsupported transcript schemaVersion');
++  if ((level !== 'word' && level !== 'segment') || (timing !== 'estimated' && timing !== 'provider')) throw invalid('Unknown transcript level or timing');
++  if (!isText(provider) || !provider || !isText(model) || !model) throw invalid('provider and model are required');
++  if (requestedLanguage !== 'id' && requestedLanguage !== 'en' && requestedLanguage !== 'auto') throw invalid('Unknown requested language');
++  if (language !== undefined && !isText(language)) throw invalid('language must be text');
++  if (!isText(audioSha256) || !/^[0-9a-f]{64}$/.test(audioSha256)) throw invalid('audioSha256 is required');
++  if (!Array.isArray(units) || units.length > 20_000) throw invalid('units must be a list of at most 20000 entries');
++  if (!Array.isArray(warnings) || !warnings.every(isText)) throw invalid('warnings must be text');
++
++  const result: TimedText[] = [];
++  let merged = 0;
++  let previousStart = 0;
++  let carried: TimedText | undefined;
++  units.forEach((unit: Partial<TimedText> | null, i) => {
++    const where = `Entry ${i + 1}`;
++    const { text, startMs, endMs, confidence } = unit ?? {};
++    if (!isText(text) || typeof startMs !== 'number' || typeof endMs !== 'number' || !Number.isInteger(startMs) || !Number.isInteger(endMs)) {
++      throw invalid(`${where} needs text and whole-millisecond times`);
++    }
++    if (confidence !== undefined && !(typeof confidence === 'number' && confidence >= 0 && confidence <= 1)) throw invalid(`${where} has a confidence outside 0 to 1`);
++    if (startMs < 0 || endMs < startMs) throw invalid(`${where} has times that run backwards`);
++    if (startMs < previousStart) throw invalid(`${where} is out of time order`);
++    if (startMs >= durationMs || endMs > durationMs + END_TOLERANCE_MS) throw invalid(`${where} is outside the recording`);
++    previousStart = startMs;
++    const clean = text.replace(/\s+/g, ' ').trim();
++    if (!clean) return;
++
++    let next: TimedText = { text: clean, startMs, endMs: Math.min(endMs, durationMs), ...(confidence === undefined ? {} : { confidence }) };
++    if (carried) {
++      next = join(carried, next);
++      carried = undefined;
++      merged++;
++    }
++    const last = result[result.length - 1];
++    if (last && next.startMs < last.endMs) {
++      result[result.length - 1] = join(last, next);
++      merged++;
++    } else if (next.endMs === next.startMs) carried = next;
++    else result.push(next);
++  });
++  if (carried) {
++    const last = result.pop();
++    if (!last) throw invalid('No entry has a usable duration');
++    result.push(join(last, carried));
++    merged++;
++  }
++  if (result.length === 0) throw invalid('No speech was found');
++
++  return {
++    schemaVersion: '1.0.0', level, timing, provider, model, requestedLanguage,
++    ...(language === undefined ? {} : { language }),
++    audioSha256, units: result,
++    warnings: merged > 0 ? [...warnings, `${merged} entries with no length or overlapping times were merged with a neighbour.`] : [...warnings],
++  };
++}
++
++function join(a: TimedText, b: TimedText): TimedText {
++  const confidence = a.confidence === undefined || b.confidence === undefined ? undefined : Math.min(a.confidence, b.confidence);
++  return {
++    text: `${a.text} ${b.text}`,
++    startMs: Math.min(a.startMs, b.startMs),
++    endMs: Math.max(a.endMs, b.endMs),
++    ...(confidence === undefined ? {} : { confidence }),
++  };
++}
+diff --git a/packages/scene-runtime/package.json b/packages/scene-runtime/package.json
+index 3b11872..c32f0a0 100644
+--- a/packages/scene-runtime/package.json
++++ b/packages/scene-runtime/package.json
+@@ -7,6 +7,10 @@
+     ".": {
+       "types": "./dist/index.d.ts",
+       "default": "./dist/index.js"
++    },
++    "./font": {
++      "types": "./dist/fonts/font.d.ts",
++      "default": "./dist/fonts/font.js"
+     }
+   },
+   "scripts": {
+diff --git a/packages/scene-runtime/src/fonts/font.ts b/packages/scene-runtime/src/fonts/font.ts
+index dcac8d2..191b8d0 100644
+--- a/packages/scene-runtime/src/fonts/font.ts
++++ b/packages/scene-runtime/src/fonts/font.ts
+@@ -62,10 +62,7 @@ function glyphLookup(table: DataView, at: number): (codePoint: number) => number
+   throw new Error(`cmap format ${format} is not supported`);
+ }
+ 
+-/** Throws if the bytes are not a readable WOFF2 font with a Unicode character map. */
+-export function parseFont(bytes: Uint8Array): FontInfo {
+-  const tables = woff2Tables(bytes, ['cmap', 'head', 'hhea']);
+-  const cmap = tables.get('cmap')!;
++function unicodeGlyphs(cmap: DataView): (codePoint: number) => number {
+   const subtables = new Map<string, number>();
+   for (let i = 0; i < cmap.getUint16(2); i++) {
+     const record = 4 + 8 * i;
+@@ -73,7 +70,27 @@ export function parseFont(bytes: Uint8Array): FontInfo {
+   }
+   const chosen = PREFERRED.find((key) => subtables.has(key));
+   if (chosen === undefined) throw new Error('no Unicode character map');
+-  const glyph = glyphLookup(cmap, subtables.get(chosen)!);
++  return glyphLookup(cmap, subtables.get(chosen)!);
++}
++
++/**
++ * Advance width of a code point in em (no kerning), for authoring-time line measurement.
++ * Throws if the font stores `hmtx` transformed.
++ */
++export function fontAdvances(bytes: Uint8Array): (codePoint: number) => number {
++  const tables = woff2Tables(bytes, ['cmap', 'head', 'hhea', 'hmtx']);
++  const glyph = unicodeGlyphs(tables.get('cmap')!);
++  const unitsPerEm = tables.get('head')!.getUint16(18);
++  const count = tables.get('hhea')!.getUint16(34);
++  const hmtx = tables.get('hmtx')!;
++  if (unitsPerEm === 0 || count === 0) throw new Error('font metrics are unusable');
++  return (codePoint) => hmtx.getUint16(4 * Math.min(glyph(codePoint), count - 1)) / unitsPerEm;
++}
++
++/** Throws if the bytes are not a readable WOFF2 font with a Unicode character map. */
++export function parseFont(bytes: Uint8Array): FontInfo {
++  const tables = woff2Tables(bytes, ['cmap', 'head', 'hhea']);
++  const glyph = unicodeGlyphs(tables.get('cmap')!);
+ 
+   const unitsPerEm = tables.get('head')!.getUint16(18);
+   if (unitsPerEm === 0) throw new Error('unitsPerEm is 0');
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 8338cd0..b03e6e1 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -99,6 +99,9 @@ importers:
+       '@cas/contracts':
+         specifier: workspace:*
+         version: link:../contracts
++      '@cas/scene-runtime':
++        specifier: workspace:*
++        version: link:../scene-runtime
+     devDependencies:
+       typescript:
+         specifier: 5.9.3

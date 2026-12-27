@@ -101,6 +101,8 @@ ADR-004 to 006. "Now" and "A1" cases are automated; the others are written with 
 
 E4-E8, P3 and F1 are implemented in `packages/authoring` but **not automated yet**.
 
+Transcription, segmentation and manual-editing cases (A5) are **not automated yet**.
+
 ## Audio preview cases (A2)
 S cases use a fake audio device (`packages/scene-runtime/tests/audio-transport.test.ts`). B cases use Chromium's Web Audio (`tests/browser/audio.test.ts`). Speaker output and waiting for autoplay permission in a real browser are checked by hand.
 

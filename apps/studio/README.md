@@ -19,3 +19,7 @@ After changing a package, run `pnpm build` again. `pnpm --filter @cas/studio tes
 ## Voice-over (A4)
 
 The side panel takes one 48 kHz PCM WAV per scene, shows its analysis and the proposed changes, and creates a new package version after you confirm. Source and license are required. Everything stays in the tab and is lost on reload.
+
+## Captions (A5)
+
+For a scene with a voice-over: import the CLI's transcript (or add captions by hand), review and edit, preview on stage, then approve to create a new version. Studio runs no speech recognition and sends no audio anywhere.

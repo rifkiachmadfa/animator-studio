@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./font": {
+      "types": "./dist/fonts/font.d.ts",
+      "default": "./dist/fonts/font.js"
     }
   },
   "scripts": {

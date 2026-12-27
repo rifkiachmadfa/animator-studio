@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-/** `plan <project>` reports changes; `build <project>` writes build/v<N>/. No server, no network. */
+/** Local authoring over a project folder. No server, no network. */
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
 import { AuthoringError, buildPackage, planBuild, type BuildInput, type PackageFiles } from '@cas/authoring';
+import { approvedCaptions, makeCaptions, transcribe } from './captions.js';
 import { readProject } from './project.js';
 
 async function exists(path: string): Promise<boolean> {
@@ -46,19 +48,41 @@ async function write(root: string, input: BuildInput): Promise<void> {
   console.log(`Written: ${join(out, `v${report.packageVersion}`)}`);
 }
 
-const [command, folder] = process.argv.slice(2);
-if ((command !== 'plan' && command !== 'build') || !folder) {
-  console.error('Usage: cas-authoring <plan|build> <project-folder>');
-  process.exitCode = 2;
-} else {
-  try {
+const USAGE = `Usage:
+  cas-authoring plan <project>
+  cas-authoring build <project>
+  cas-authoring transcribe <project> <sceneId> [--language id|en|auto] [--whisper <whisper-cli>] [--model <ggml file>]
+  cas-authoring captions <project> <sceneId> [--replace-manual]`;
+
+try {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    options: { language: { type: 'string', default: 'id' }, whisper: { type: 'string' }, model: { type: 'string' }, 'replace-manual': { type: 'boolean', default: false } },
+  });
+  const [command, folder, sceneId] = positionals;
+  const needsScene = command === 'transcribe' || command === 'captions';
+  const language = values.language;
+  if (!folder || !['plan', 'build', 'transcribe', 'captions'].includes(command ?? '') || (needsScene && !sceneId)
+    || (language !== 'id' && language !== 'en' && language !== 'auto')) {
+    console.error(USAGE);
+    process.exitCode = 2;
+  } else {
     // pnpm runs scripts in the package folder; resolve against the folder the user was in.
-    const { root, input } = await readProject(resolve(process.env['INIT_CWD'] ?? process.cwd(), folder));
-    if (command === 'plan') console.log(JSON.stringify(await planBuild(input), null, 2));
-    else await write(root, input);
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    if (error instanceof AuthoringError) for (const i of error.issues.slice(0, 20)) console.error(`  ${i.code} ${i.file}${i.pointer}: ${i.message}`);
-    process.exitCode = 1;
+    const here = process.env['INIT_CWD'] ?? process.cwd();
+    const { root, input } = await readProject(resolve(here, folder));
+    if (command === 'transcribe') {
+      const at = (path: string | undefined) => (path ? resolve(here, path) : undefined);
+      await transcribe(root, input, sceneId!, { language, binary: at(values.whisper ?? process.env['CAS_WHISPER_CLI']), model: at(values.model ?? process.env['CAS_WHISPER_MODEL']) });
+    } else if (command === 'captions') {
+      await makeCaptions(root, input, sceneId!, values['replace-manual']);
+    } else {
+      const full = { ...input, captions: await approvedCaptions(root, input) };
+      if (command === 'plan') console.log(JSON.stringify(await planBuild(full), null, 2));
+      else await write(root, full);
+    }
   }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  if (error instanceof AuthoringError) for (const i of error.issues.slice(0, 20)) console.error(`  ${i.code} ${i.file}${i.pointer}: ${i.message}`);
+  process.exitCode = 1;
 }
