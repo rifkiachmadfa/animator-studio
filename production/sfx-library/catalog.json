@@ -1,0 +1,344 @@
+{
+  "schemaVersion": "1.0.0",
+  "libraryVersion": 1,
+  "visibility": "public",
+  "categories": [
+    {
+      "id": "ambience",
+      "name": "Ambience"
+    },
+    {
+      "id": "atmosphere",
+      "name": "Atmosphere"
+    },
+    {
+      "id": "footsteps",
+      "name": "Footsteps"
+    },
+    {
+      "id": "movement",
+      "name": "Movement"
+    },
+    {
+      "id": "impact",
+      "name": "Impact"
+    },
+    {
+      "id": "horror",
+      "name": "Horror"
+    },
+    {
+      "id": "creature",
+      "name": "Creature"
+    },
+    {
+      "id": "human",
+      "name": "Human"
+    },
+    {
+      "id": "object",
+      "name": "Object"
+    },
+    {
+      "id": "mechanical",
+      "name": "Mechanical"
+    },
+    {
+      "id": "nature",
+      "name": "Nature"
+    },
+    {
+      "id": "transition",
+      "name": "Transition"
+    },
+    {
+      "id": "stinger",
+      "name": "Stinger"
+    }
+  ],
+  "assets": [
+    {
+      "assetId": "sfx-drone-loop",
+      "name": "Low drone",
+      "description": "Synthesised drone bed, made to loop.",
+      "category": "atmosphere",
+      "tags": [
+        "drone",
+        "dark",
+        "tension",
+        "loop"
+      ],
+      "role": "ambient",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-drone-loop/v1.wav",
+          "sha256": "4f9503fefbe6e898ef8f2d0a8186880c6c12fd7c424b90e57b537ab12959dfd3",
+          "bytes": 480044,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 16,
+            "channels": 1
+          },
+          "durationSamples": 240000,
+          "duration": 5.0,
+          "peakDbfs": -6.83,
+          "source": "Synthesised for CAS Studio (cas-first-horror/README.md)",
+          "license": {
+            "id": "cas-original",
+            "name": "Original work created for CAS Studio",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "cas-first-horror/README.md (sections Audio and Licensing) and cas-first-horror/assets.json"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-lamp-buzz",
+      "name": "Lamp buzz",
+      "description": "Synthesised electrical buzz of a lamp.",
+      "category": "mechanical",
+      "tags": [
+        "electric",
+        "lamp",
+        "buzz",
+        "interior"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-lamp-buzz/v1.wav",
+          "sha256": "f28c77f306dfcd553ab6192790bbf807ef67886bbcb60ede9526a3b0067d2a3c",
+          "bytes": 96044,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 16,
+            "channels": 1
+          },
+          "durationSamples": 48000,
+          "duration": 1.0,
+          "peakDbfs": -18.62,
+          "source": "Synthesised for CAS Studio (cas-first-horror/README.md)",
+          "license": {
+            "id": "cas-original",
+            "name": "Original work created for CAS Studio",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "cas-first-horror/README.md (sections Audio and Licensing) and cas-first-horror/assets.json"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footsteps",
+      "name": "Footsteps",
+      "description": "Synthesised walking footsteps.",
+      "category": "footsteps",
+      "tags": [
+        "walk",
+        "steps",
+        "interior"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footsteps/v1.wav",
+          "sha256": "d89b2fb72df467de1426f6058030aea486772b81a196aaaa7983f5eef786480f",
+          "bytes": 384044,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 16,
+            "channels": 1
+          },
+          "durationSamples": 192000,
+          "duration": 4.0,
+          "peakDbfs": -0.21,
+          "source": "Synthesised for CAS Studio (cas-first-horror/README.md)",
+          "license": {
+            "id": "cas-original",
+            "name": "Original work created for CAS Studio",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "cas-first-horror/README.md (sections Audio and Licensing) and cas-first-horror/assets.json"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-door-creak",
+      "name": "Door creak",
+      "description": "Synthesised creak of a door opening.",
+      "category": "object",
+      "tags": [
+        "door",
+        "creak",
+        "interior"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-door-creak/v1.wav",
+          "sha256": "a52a29fdc5a8c0381f281be5f067e17748c9b7f75f330c31a3eb39e069b6ea6d",
+          "bytes": 192044,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 16,
+            "channels": 1
+          },
+          "durationSamples": 96000,
+          "duration": 2.0,
+          "peakDbfs": -1.69,
+          "source": "Synthesised for CAS Studio (cas-first-horror/README.md)",
+          "license": {
+            "id": "cas-original",
+            "name": "Original work created for CAS Studio",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "cas-first-horror/README.md (sections Audio and Licensing) and cas-first-horror/assets.json"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-heartbeat-loop",
+      "name": "Heartbeat",
+      "description": "Synthesised heartbeat, made to loop.",
+      "category": "human",
+      "tags": [
+        "heartbeat",
+        "body",
+        "tension",
+        "loop"
+      ],
+      "role": "loop",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-heartbeat-loop/v1.wav",
+          "sha256": "344813868962350ac27677f481728f0027b70126015c6ac9c8787d0ca14e18fd",
+          "bytes": 96044,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 16,
+            "channels": 1
+          },
+          "durationSamples": 48000,
+          "duration": 1.0,
+          "peakDbfs": -2.15,
+          "source": "Synthesised for CAS Studio (cas-first-horror/README.md)",
+          "license": {
+            "id": "cas-original",
+            "name": "Original work created for CAS Studio",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "cas-first-horror/README.md (sections Audio and Licensing) and cas-first-horror/assets.json"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-whisper",
+      "name": "Wordless whisper",
+      "description": "Synthesised wordless noise that resembles a whisper. No speech.",
+      "category": "horror",
+      "tags": [
+        "whisper",
+        "voice-like",
+        "eerie"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-whisper/v1.wav",
+          "sha256": "7d25ff575944229be270250b2a6a48f95773b06d27008e28ed7a1c871f682b0d",
+          "bytes": 144044,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 16,
+            "channels": 1
+          },
+          "durationSamples": 72000,
+          "duration": 1.5,
+          "peakDbfs": -4.42,
+          "source": "Synthesised for CAS Studio (cas-first-horror/README.md)",
+          "license": {
+            "id": "cas-original",
+            "name": "Original work created for CAS Studio",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "cas-first-horror/README.md (sections Audio and Licensing) and cas-first-horror/assets.json"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-sting",
+      "name": "Sting",
+      "description": "Synthesised short stinger for a sudden moment.",
+      "category": "stinger",
+      "tags": [
+        "sting",
+        "shock",
+        "hit"
+      ],
+      "role": "stinger",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-sting/v1.wav",
+          "sha256": "f4f9d459106e2f1b7a5d6b8adcb0a9cf084c6b9b12e14d5eab3e6144b05ba3e2",
+          "bytes": 144044,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 16,
+            "channels": 1
+          },
+          "durationSamples": 72000,
+          "duration": 1.5,
+          "peakDbfs": -0.21,
+          "source": "Synthesised for CAS Studio (cas-first-horror/README.md)",
+          "license": {
+            "id": "cas-original",
+            "name": "Original work created for CAS Studio",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "cas-first-horror/README.md (sections Audio and Licensing) and cas-first-horror/assets.json"
+          },
+          "attribution": ""
+        }
+      ]
+    }
+  ]
+}

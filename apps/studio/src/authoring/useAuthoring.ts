@@ -1,5 +1,5 @@
 /** Everything authored in this tab. Lost on reload; every build starts from the source package. */
-import { sha256, type BuildInput, type CaptionDoc, type DraftCaption, type PackageFiles, type Transcript, type VoiceOverInput } from '@cas/authoring';
+import { sha256, type BuildInput, type CaptionDoc, type DraftCaption, type PackageFiles, type SfxPlacement, type Transcript, type VoiceOverInput } from '@cas/authoring';
 import { useRef, useState } from 'react';
 import { loadSampleFiles, sampleAudioSources } from '../sample.js';
 
@@ -13,13 +13,14 @@ export function useAuthoring() {
   const [transcripts, setTranscripts] = useState<ReadonlyMap<string, Transcript>>(new Map());
   /** Caption documents as the user approved them. */
   const [accepted, setAccepted] = useState<ReadonlyMap<string, CaptionDoc>>(new Map());
+  const [sfx, setSfx] = useState<readonly SfxPlacement[]>([]);
   const source = useRef<PackageFiles | null>(null);
   /** Never goes down, so one version number never names two approved contents. */
   const lastVersion = useRef(0);
 
   const base = async () => (source.current ??= await loadSampleFiles(new AbortController().signal));
 
-  async function compose(nextVoiceOvers: VoiceOvers = voiceOvers, nextAccepted: ReadonlyMap<string, CaptionDoc> = accepted): Promise<BuildInput> {
+  async function compose(nextVoiceOvers: VoiceOvers = voiceOvers, nextAccepted: ReadonlyMap<string, CaptionDoc> = accepted, nextSfx: readonly SfxPlacement[] = sfx): Promise<BuildInput> {
     const files = await base();
     const captions = new Map<string, DraftCaption[]>();
     for (const [sceneId, doc] of nextAccepted) {
@@ -29,21 +30,22 @@ export function useAuthoring() {
     }
     const manifest = JSON.parse(new TextDecoder().decode(files.get('manifest.json'))) as { packageVersion: number };
     return {
-      base: files, voiceOvers: nextVoiceOvers, captions, audioSources: sampleAudioSources,
+      base: files, voiceOvers: nextVoiceOvers, captions, sfx: nextSfx, audioSources: sampleAudioSources,
       packageVersion: Math.max(lastVersion.current, manifest.packageVersion) + 1,
     };
   }
 
   return {
-    built, voiceOvers, docs, transcripts, accepted, base, compose,
+    built, voiceOvers, docs, transcripts, accepted, sfx, base, compose,
     setDoc: (doc: CaptionDoc) => setDocs((all) => new Map(all).set(doc.sceneId, doc)),
     setTranscript: (sceneId: string, t: Transcript) => setTranscripts((all) => new Map(all).set(sceneId, t)),
     /** Shows a draft on the stage without creating a version. */
     preview: (files: PackageFiles) => setBuilt(files),
-    commit(files: PackageFiles, version: number, nextVoiceOvers: VoiceOvers, nextAccepted: ReadonlyMap<string, CaptionDoc>) {
+    commit(files: PackageFiles, version: number, nextVoiceOvers: VoiceOvers, nextAccepted: ReadonlyMap<string, CaptionDoc>, nextSfx: readonly SfxPlacement[] = sfx) {
       lastVersion.current = version;
       setVoiceOvers(nextVoiceOvers);
       setAccepted(nextAccepted);
+      setSfx(nextSfx);
       setBuilt(files);
     },
     reset() {
@@ -52,6 +54,7 @@ export function useAuthoring() {
       setDocs(new Map());
       setTranscripts(new Map());
       setAccepted(new Map());
+      setSfx([]);
     },
   };
 }

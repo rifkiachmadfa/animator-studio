@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CAS SFX catalog",
+  "description": "Structure of production/sfx-library/catalog.json. Enforced, with the license policy, by packages/authoring/src/sfx/catalog.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "libraryVersion", "visibility", "categories", "assets"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "libraryVersion": { "type": "integer", "minimum": 1 },
+    "visibility": { "enum": ["public", "private"] },
+    "categories": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "name"],
+        "properties": { "id": { "$ref": "#/$defs/id" }, "name": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["assetId", "name", "description", "category", "tags", "role", "versions"],
+        "properties": {
+          "assetId": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,55}$" },
+          "name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "category": { "$ref": "#/$defs/id" },
+          "tags": { "type": "array", "items": { "$ref": "#/$defs/id" } },
+          "role": { "enum": ["ambient", "spot", "loop", "stinger"] },
+          "versions": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/version" } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,63}$" },
+    "version": {
+      "type": "object", "additionalProperties": false,
+      "required": ["version", "file", "sha256", "bytes", "audioFormat", "durationSamples", "duration", "peakDbfs", "source", "license", "attribution"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 1 },
+        "file": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "audioFormat": {
+          "type": "object", "additionalProperties": false,
+          "required": ["container", "encoding", "sampleRate", "bitDepth", "channels"],
+          "properties": {
+            "container": { "const": "wav" }, "encoding": { "const": "pcm" }, "sampleRate": { "const": 48000 },
+            "bitDepth": { "enum": [16, 24] }, "channels": { "enum": [1, 2] }
+          }
+        },
+        "durationSamples": { "type": "integer", "minimum": 1 },
+        "duration": { "type": "number", "exclusiveMinimum": 0 },
+        "peakDbfs": { "type": ["number", "null"] },
+        "source": { "type": "string", "minLength": 1 },
+        "license": {
+          "type": "object", "additionalProperties": false,
+          "required": ["id", "name", "commercialUse", "redistribution", "attributionRequired", "proof"],
+          "properties": {
+            "id": { "enum": ["cas-original", "cc0-1.0", "cc-by-4.0", "custom"] },
+            "name": { "type": "string", "minLength": 1, "maxLength": 300 },
+            "commercialUse": { "type": "boolean" },
+            "redistribution": { "type": "boolean" },
+            "attributionRequired": { "type": "boolean" },
+            "proof": { "type": "string", "minLength": 1 },
+            "url": { "type": "string", "maxLength": 190 }
+          }
+        },
+        "attribution": { "type": "string" }
+      }
+    }
+  }
+}

@@ -7,6 +7,7 @@ import { analyzeVoiceOver, type VoiceOverAnalysis } from './analyze.js';
 import { captionContext, checkCaptions, type CaptionContext, type CaptionStyle, type DraftCaption } from './captions.js';
 import { AuthoringError } from './errors.js';
 import { sha256 } from './hash.js';
+import { placeSfx, type SfxChange, type SfxPlacement } from './sfx/place.js';
 
 export type PackageFiles = ReadonlyMap<string, Uint8Array>;
 type Cue = Scene['audio'][number];
@@ -30,6 +31,8 @@ export interface BuildInput {
   audioSources?: Readonly<Record<string, Provenance>>;
   /** Accepted caption sets by scene id. Each replaces that scene's captions (ADR-005). */
   captions?: ReadonlyMap<string, readonly DraftCaption[]>;
+  /** Library sounds placed on scenes, each a new `sfx` cue. */
+  sfx?: readonly SfxPlacement[];
   /** Default: base version + 1. Must be greater than the base version. */
   packageVersion?: number;
 }
@@ -59,6 +62,7 @@ export interface BuildReport {
   totalFrames: { before: number; after: number };
   scenes: SceneChange[];
   globalCues: CueChange[];
+  sfx: SfxChange[];
   warnings: string[];
   /** Reasons the new version cannot be exported yet. */
   blockers: string[];
@@ -94,7 +98,7 @@ export function packageCaptionContext(base: PackageFiles, sceneId: string): Capt
   return contextFor(base, validate(base, 'BASE_INVALID').documents, sceneId);
 }
 
-async function compose({ base, voiceOvers, captions = new Map(), audioSources = {}, packageVersion }: BuildInput): Promise<{ files: Map<string, Uint8Array>; report: BuildReport }> {
+async function compose({ base, voiceOvers, captions = new Map(), audioSources = {}, sfx = [], packageVersion }: BuildInput): Promise<{ files: Map<string, Uint8Array>; report: BuildReport }> {
   // validateDocuments parses fresh objects, so editing them cannot touch the base.
   const { documents } = validate(base, 'BASE_INVALID');
   const { manifest, assetIndex, scenes } = documents;
@@ -203,6 +207,9 @@ async function compose({ base, voiceOvers, captions = new Map(), audioSources = 
     }
   }
 
+  // After the voice-overs, so a sound can use the frames they added.
+  const placed = await placeSfx(sfx, { fps, scenes, assets, files, cueIds, audioSources, added, warnings });
+
   // Global cues: all comparisons use positions in the base timeline.
   const shift = (frame: number) => insertions.reduce((sum, i) => (i.point <= frame ? sum + i.delta : sum), 0);
   const globalCues: CueChange[] = [];
@@ -242,16 +249,16 @@ async function compose({ base, voiceOvers, captions = new Map(), audioSources = 
   files.set('manifest.json', json(next));
   files.set(manifest.assetIndex, json(assetIndex));
   scenes.forEach((scene, i) => {
-    if (voiceOvers.has(scene.id)) files.set(manifest.scenes[i]!.path, json(scene));
+    if (voiceOvers.has(scene.id) || sfx.some((s) => s.sceneId === scene.id)) files.set(manifest.scenes[i]!.path, json(scene));
   });
   files.set('reports/audio-provenance.md', new TextEncoder().encode(
-    `# Audio provenance\n\n| Asset | Path | SHA-256 | Source | License |\n|---|---|---|---|---|\n${rows.join('\n')}\n`,
+    `# Audio provenance\n\n| Asset | Path | SHA-256 | Source | License |\n|---|---|---|---|---|\n${rows.join('\n')}\n${placed.attributions.length ? `\n## Attribution\n\n${placed.attributions.map((a) => `- ${cell(a)}`).join('\n')}\n` : ''}`,
   ));
   validate(files, 'RESULT_INVALID');
 
   return {
     files,
-    report: { packageVersion: version, fps, totalFrames: { before: totalBefore, after: totalAfter }, scenes: changes, globalCues, warnings, blockers },
+    report: { packageVersion: version, fps, totalFrames: { before: totalBefore, after: totalAfter }, scenes: changes, globalCues, sfx: placed.changes, warnings, blockers },
   };
 }
 

@@ -112,6 +112,12 @@ Manual listening check (owner), with `pnpm --filter @cas/studio dev`:
 - **Tests:** catalog validation over all entries; hash mismatch fails.
 - **Docs:** LICENSES_AND_ATTRIBUTION, how to add a sound.
 
+**Status:** implemented, awaiting owner approval. **A6 tests are not written** (the owner asked for none); `pnpm check` and the existing browser tests pass. Choices made while implementing:
+- The catalog logic is in `packages/authoring`; a chosen sound is one more input of `buildPackage`, always on bus `sfx`, scene cues only.
+- Seven sounds from the sample start the library; the owner still has to confirm their distribution rights.
+- Preview is in Studio, on its own audio context with samples from the A1 mixer. It is off while the scene plays. The CLI lists and checks but does not play.
+- The project file gains an optional `sfx` list.
+
 ### A7: Horror Intelligence
 - **Scope:** rules, intensity levels, placement, reasons, user overrides.
 - **Accept:** same inputs give the same cues; no stinger without a trigger event; at most 16 sounding; only library sounds; imported and manual cues preserved.

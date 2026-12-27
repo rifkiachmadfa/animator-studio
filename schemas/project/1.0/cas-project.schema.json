@@ -21,6 +21,28 @@
         }
       }
     },
+    "sfx": {
+      "type": "array",
+      "description": "Library sounds placed on scenes; each becomes a cue on the sfx bus",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "sceneId", "sound", "version", "startFrame"],
+        "properties": {
+          "id": { "type": "string", "description": "Cue id, unique in the package" },
+          "sceneId": { "type": "string" },
+          "sound": { "type": "string", "description": "Stable library assetId" },
+          "version": { "type": "integer", "minimum": 1 },
+          "startFrame": { "type": "integer", "minimum": 0 },
+          "durationFrames": { "type": "integer", "minimum": 1 },
+          "trimStartFrames": { "type": "integer", "minimum": 0 },
+          "gainDb": { "type": "number", "minimum": -60, "maximum": 12 },
+          "fadeInFrames": { "type": "integer", "minimum": 0 },
+          "fadeOutFrames": { "type": "integer", "minimum": 0 },
+          "loop": { "type": "boolean" }
+        }
+      }
+    },
     "audioSources": {
       "type": "object",
       "description": "Provenance of audio already in base/, keyed by asset id",

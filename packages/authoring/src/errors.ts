@@ -3,6 +3,7 @@ import type { Issue } from '@cas/contracts';
 export type AuthoringErrorCode =
   | 'VO_INVALID'
   | 'VO_EMPTY'
+  | 'SFX_INVALID'
   | 'SCENE_UNKNOWN'
   | 'BASE_INVALID'
   | 'ID_CONFLICT'

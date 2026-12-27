@@ -10,3 +10,4 @@ export { apply, cameraMatrix, elementMatrix, multiply, partTransforms, type Matr
 export { createPlaybackController, type AudioTransport, type Clock, type ControllerOptions, type PlaybackController, type PlaybackState, type PlaybackStatus, type Timeline } from './playback/controller.js';
 export { createPlayer, type Player, type PlayerOptions } from './playback/player.js';
 export { createPreviewAudio, type AudioState, type PreviewAudio, type PreviewAudioOptions } from './playback/audio.js';
+export { createSoundPreview, type SoundPreview, type SoundPreviewState } from './playback/sound-preview.js';

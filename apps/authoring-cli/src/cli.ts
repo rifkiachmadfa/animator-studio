@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { AuthoringError, buildPackage, planBuild, type BuildInput, type PackageFiles } from '@cas/authoring';
 import { approvedCaptions, makeCaptions, transcribe } from './captions.js';
+import { DEFAULT_LIBRARY, sfxCommand } from './library.js';
 import { readProject } from './project.js';
 
 async function exists(path: string): Promise<boolean> {
@@ -52,24 +53,39 @@ const USAGE = `Usage:
   cas-authoring plan <project>
   cas-authoring build <project>
   cas-authoring transcribe <project> <sceneId> [--language id|en|auto] [--whisper <whisper-cli>] [--model <ggml file>]
-  cas-authoring captions <project> <sceneId> [--replace-manual]`;
+  cas-authoring captions <project> <sceneId> [--replace-manual]
+  cas-authoring sfx list [--query <text>] [--category <id>] [--tag <tag>]
+  cas-authoring sfx check
+  cas-authoring sfx inspect <file.wav>
+Option for plan, build and sfx: --library <folder> (default: production/sfx-library)`;
 
 try {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
-    options: { language: { type: 'string', default: 'id' }, whisper: { type: 'string' }, model: { type: 'string' }, 'replace-manual': { type: 'boolean', default: false } },
+    options: {
+      language: { type: 'string', default: 'id' }, whisper: { type: 'string' }, model: { type: 'string' },
+      'replace-manual': { type: 'boolean', default: false },
+      library: { type: 'string' }, query: { type: 'string' }, category: { type: 'string' }, tag: { type: 'string', multiple: true },
+    },
   });
   const [command, folder, sceneId] = positionals;
   const needsScene = command === 'transcribe' || command === 'captions';
   const language = values.language;
-  if (!folder || !['plan', 'build', 'transcribe', 'captions'].includes(command ?? '') || (needsScene && !sceneId)
+  // pnpm runs scripts in the package folder; resolve against the folder the user was in.
+  const here = process.env['INIT_CWD'] ?? process.cwd();
+  const library = values.library ? resolve(here, values.library) : DEFAULT_LIBRARY;
+  if (command === 'sfx') {
+    const filter = { query: values.query ?? '', category: values.category ?? '', tags: values.tag ?? [] };
+    if (!(await sfxCommand(folder, library, filter, sceneId ? resolve(here, sceneId) : undefined))) {
+      console.error(USAGE);
+      process.exitCode = 2;
+    }
+  } else if (!folder || !['plan', 'build', 'transcribe', 'captions'].includes(command ?? '') || (needsScene && !sceneId)
     || (language !== 'id' && language !== 'en' && language !== 'auto')) {
     console.error(USAGE);
     process.exitCode = 2;
   } else {
-    // pnpm runs scripts in the package folder; resolve against the folder the user was in.
-    const here = process.env['INIT_CWD'] ?? process.cwd();
-    const { root, input } = await readProject(resolve(here, folder));
+    const { root, input } = await readProject(resolve(here, folder), library);
     if (command === 'transcribe') {
       const at = (path: string | undefined) => (path ? resolve(here, path) : undefined);
       await transcribe(root, input, sceneId!, { language, binary: at(values.whisper ?? process.env['CAS_WHISPER_CLI']), model: at(values.model ?? process.env['CAS_WHISPER_MODEL']) });

@@ -6,3 +6,9 @@ export { sha256 } from './hash.js';
 export { checkTranscript, END_TOLERANCE_MS, type Language, type TimedText, type Transcript } from './transcript.js';
 export { createMockTranscriber, runTranscription, type CloudConsent, type Transcriber, type TranscriberResult, type TranscriptionRequest } from './transcriber.js';
 export * from './captions.js';
+export {
+  inspectSfx, parseSfxCatalog, searchSfx, verifySfx, SfxError,
+  type LicenseId, type SfxAudioFormat, type SfxCatalog, type SfxErrorCode, type SfxFacts, type SfxFilter,
+  type SfxLicense, type SfxRejection, type SfxRole, type SfxSound, type SfxStorage,
+} from './sfx/catalog.js';
+export type { SfxChange, SfxPlacement } from './sfx/place.js';

@@ -2,7 +2,8 @@
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { MAX_WAV_BYTES } from '@cas/audio';
-import type { BuildInput, Provenance, VoiceOverInput } from '@cas/authoring';
+import type { BuildInput, Provenance, SfxPlacement, VoiceOverInput } from '@cas/authoring';
+import { DEFAULT_LIBRARY, openLibrary } from './library.js';
 
 function record(value: unknown, where: string, keys?: readonly string[]): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where} must be an object`);
@@ -30,6 +31,41 @@ async function inside(root: string, path: string): Promise<string> {
   return target;
 }
 
+const SFX_NUMBERS = ['startFrame', 'durationFrames', 'trimStartFrames', 'gainDb', 'fadeInFrames', 'fadeOutFrames'] as const;
+
+/** Each entry names a library sound and its version; the bytes come from the library. */
+async function readSfx(value: unknown, libraryFolder: string): Promise<SfxPlacement[]> {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new Error('sfx must be a list');
+  if (value.length === 0) return [];
+  const { catalog, storage } = await openLibrary(libraryFolder);
+  return Promise.all(value.map(async (item, i) => {
+    const where = `sfx[${i}]`;
+    const entry = record(item, where, ['id', 'sceneId', 'sound', 'version', 'loop', ...SFX_NUMBERS]);
+    const id = text(entry['id'], `${where}.id`);
+    const sceneId = text(entry['sceneId'], `${where}.sceneId`);
+    const assetId = text(entry['sound'], `${where}.sound`);
+    const { version, loop, startFrame } = entry;
+    if (!id || !sceneId || !assetId || typeof version !== 'number' || typeof startFrame !== 'number') {
+      throw new Error(`${where} needs id, sceneId, sound, version and startFrame`);
+    }
+    if (loop !== undefined && typeof loop !== 'boolean') throw new Error(`${where}.loop must be true or false`);
+    const numbers: Partial<Record<(typeof SFX_NUMBERS)[number], number>> = {};
+    for (const key of SFX_NUMBERS) {
+      const found = entry[key];
+      if (found === undefined) continue;
+      if (typeof found !== 'number') throw new Error(`${where}.${key} must be a number`);
+      numbers[key] = found;
+    }
+    const sound = catalog.sounds.find((s) => s.assetId === assetId && s.version === version);
+    if (!sound) {
+      const why = catalog.rejected.find((r) => r.assetId === assetId);
+      throw new Error(`${where}: no usable sound "${assetId}" version ${version} in the library${why ? ` (${why.code}: ${why.message})` : ''}`);
+    }
+    return { ...numbers, startFrame, id, sceneId, sound, bytes: await storage.read(sound.file), ...(loop === undefined ? {} : { loop }) };
+  }));
+}
+
 async function readFolder(root: string): Promise<Map<string, Uint8Array>> {
   const files = new Map<string, Uint8Array>();
   let total = 0;
@@ -51,11 +87,11 @@ async function readFolder(root: string): Promise<Map<string, Uint8Array>> {
   return files;
 }
 
-export async function readProject(folder: string): Promise<{ root: string; input: BuildInput }> {
+export async function readProject(folder: string, libraryFolder = DEFAULT_LIBRARY): Promise<{ root: string; input: BuildInput }> {
   const root = await realpath(folder);
   const projectFile = await inside(root, 'cas.project.json');
   if ((await stat(projectFile)).size > 1_048_576) throw new Error('cas.project.json is larger than 1 MB');
-  const project = record(JSON.parse(await readFile(projectFile, 'utf8')), 'cas.project.json', ['schemaVersion', 'voiceOvers', 'audioSources']);
+  const project = record(JSON.parse(await readFile(projectFile, 'utf8')), 'cas.project.json', ['schemaVersion', 'voiceOvers', 'audioSources', 'sfx']);
   if (project['schemaVersion'] !== '1.0.0') throw new Error('cas.project.json schemaVersion must be "1.0.0"');
 
   const voiceOvers = new Map<string, VoiceOverInput>();
@@ -77,5 +113,6 @@ export async function readProject(folder: string): Promise<{ root: string; input
     audioSources[assetId] = provenance(record(value, where, ['source', 'license']), where);
   }
 
-  return { root, input: { base: await readFolder(await inside(root, 'base')), voiceOvers, audioSources } };
+  const sfx = await readSfx(project['sfx'], libraryFolder);
+  return { root, input: { base: await readFolder(await inside(root, 'base')), voiceOvers, audioSources, sfx } };
 }

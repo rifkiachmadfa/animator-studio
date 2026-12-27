@@ -144,6 +144,9 @@ Automated in `packages/scene-runtime/tests/browser/captions.test.ts` unless stat
 
 WOFF2 and `cmap` reading is tested in `tests/fonts.test.ts`.
 
+## SFX library (A6)
+Not automated yet: catalog parsing and search, asset verification, license policy, preview, placement and packaging.
+
 ## Visual regression cases
 
 | ID | Subject | Check |

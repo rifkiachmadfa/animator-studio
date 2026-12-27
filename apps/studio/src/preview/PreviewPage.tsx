@@ -31,7 +31,7 @@ function LoadError({ error }: { error: unknown }) {
 interface Props {
   loadFiles: LoadFiles;
   /** Authoring tools beside the preview. Receives the loaded package once ready. */
-  side?: (pkg: RuntimePackage | undefined) => ReactNode;
+  side?: (pkg: RuntimePackage | undefined, playing: boolean) => ReactNode;
 }
 
 export function PreviewPage({ loadFiles, side }: Props) {
@@ -40,7 +40,8 @@ export function PreviewPage({ loadFiles, side }: Props) {
   const ready = session.status === 'ready' ? session : undefined;
   // Until the manifest is read, assume the portrait format.
   const stage = ready?.pkg.manifest.stage ?? { width: 1080, height: 1920 };
-  const notice = ready && soundNotice(ready.audio, ready.state.status === 'playing');
+  const playing = ready?.state.status === 'playing';
+  const notice = ready && soundNotice(ready.audio, playing);
 
   return (
     <div className="mx-auto flex min-h-full max-w-6xl flex-col bg-neutral-950 text-neutral-100 lg:h-full lg:flex-row">
@@ -62,7 +63,7 @@ export function PreviewPage({ loadFiles, side }: Props) {
       <Stage host={host} width={stage.width} height={stage.height} />
       {ready && <Controls pkg={ready.pkg} player={ready.player} state={ready.state} audio={ready.audio} />}
     </main>
-    {side && <aside className="overflow-y-auto p-4 lg:w-96">{side(ready?.pkg)}</aside>}
+    {side && <aside className="overflow-y-auto p-4 lg:w-96">{side(ready?.pkg, playing)}</aside>}
     </div>
   );
 }
