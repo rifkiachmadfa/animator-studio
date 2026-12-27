@@ -60,3 +60,19 @@ Choose the simplest maintainable local implementation. PostgreSQL, Redis/BullMQ,
 - README points to this closure record and Phase 3.
 - Historical progress documents are clearly labeled as historical snapshots.
 - No source code, package schema, runtime behavior, or test result is changed by this documentation-only patch.
+
+## Phase 3 closure (2026-12-27)
+
+**Base commit:** `6c2dc3f`. **Decision authority:** project owner.
+
+Phase 3 (3A–3F), the local production backend and render engine, is closed.
+
+**Basis:** the owner rendered the sample on Windows to a validated MP4, checked it, then reported testing the production screen and asked for closure. Results of the individual `LOCAL_USAGE.md` checklist items were not recorded.
+
+**Accepted limitations. These are not completed tests:**
+1. No new automated tests for 3B–3F.
+2. The ZIP validator has no hostile-archive tests. ADR-006 requires them before uploads are opened, so import only packages you trust.
+3. No render determinism test.
+4. The end-to-end workflow is not verified on Linux. There is no CI.
+5. The SVG attribute allowlist (`apps/api/src/package/svg.ts`) has no recorded owner review.
+6. Review FFmpeg's GPL terms before redistributing a build with `libx264`.

@@ -34,4 +34,4 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/REPOSITORY_STRUCTURE.
 
 ## Development status
 
-**Current milestone status (2026-12-27):** Phase 0/Foundation, Phase 1/Package Foundation, Phase 2/Studio & Runtime, and Audio Engine A0–A7 are **closed by owner acceptance**. Phase 3 is the next active milestone. See [`docs/MILESTONE_CLOSURE.md`](docs/MILESTONE_CLOSURE.md) for the closure record and accepted limitations.
+**Current milestone status (2026-12-27):** Phase 0/Foundation, Phase 1/Package Foundation, Phase 2/Studio & Runtime, and Audio Engine A0–A7 and Phase 3/Local Production are **closed by owner acceptance**. Phase 4 has not started. Local usage: [`docs/LOCAL_USAGE.md`](docs/LOCAL_USAGE.md). See [`docs/MILESTONE_CLOSURE.md`](docs/MILESTONE_CLOSURE.md) for the closure record and accepted limitations.

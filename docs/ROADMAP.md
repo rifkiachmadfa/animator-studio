@@ -35,15 +35,16 @@ Status updated: 2026-12-27. Phase closure is recorded in [MILESTONE_CLOSURE.md](
 - [x] Audio Engine A0–A7 accepted and closed by owner
 
 ## Phase 3 — Local Production Backend & Render Engine
-Plan and status: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). 3A (backend foundation) is merged; 3B (persistence and import) is implemented without new automated tests; 3C (render queue) likewise. The items below are still open.
+Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md).
 
-- [ ] Local API for projects, episodes, packages and render jobs
-- [ ] Persistent project and asset storage
-- [ ] Render queue and job lifecycle
-- [ ] Isolated Playwright/Chromium frame renderer
-- [ ] FFmpeg H.264/AAC encoding and muxing
-- [ ] Progress, cancellation, diagnostics and output validation
-- [ ] End-to-end local production workflow
+- [x] Local API for projects, episodes, packages and render jobs
+- [x] Persistent project and asset storage
+- [x] Render queue and job lifecycle
+- [x] Playwright/Chromium frame renderer in a separate process (no OS-level isolation)
+- [x] FFmpeg H.264/AAC encoding and muxing
+- [x] Progress, cancellation, diagnostics and output validation
+- [x] End-to-end local production workflow
+- [x] Phase 3 accepted and closed by owner
 
 ## Phase 4 — Studio Production UI
 - [ ] Dashboard and project/episode browser
