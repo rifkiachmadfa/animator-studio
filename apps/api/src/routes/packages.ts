@@ -13,6 +13,8 @@ const asset = object({ id: string, type: string, path: string, bytes: integer, s
 
 type Id = { id: string };
 
+const MEDIA_TYPES: Record<string, string> = { svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', wav: 'audio/wav', woff2: 'font/woff2' };
+
 export function registerPackages(app: FastifyInstance, library: Library): void {
   // A separate scope, so that only this route accepts a ZIP body.
   app.register(async (scope) => {
@@ -35,4 +37,15 @@ export function registerPackages(app: FastifyInstance, library: Library): void {
   app.get<{ Params: Id; Querystring: PageQuery }>('/v1/packages/:id/assets',
     { schema: { params: idParams, querystring: pageQuery, response: { 200: pageOf(asset) } } },
     async (r) => library.listAssets(r.params.id, r.query));
+  // Read-only views for the Studio libraries (ADR-008).
+  app.get<{ Params: Id }>('/v1/packages/:id/characters', { schema: { params: idParams } },
+    async (r) => ({ items: await library.listCharacters(r.params.id) }));
+  app.get<{ Params: Id & { assetId: string } }>('/v1/packages/:id/assets/:assetId/content',
+    { schema: { params: object({ id: { type: 'string', maxLength: 64 }, assetId: { type: 'string', maxLength: 200 } }) } },
+    async (r, reply) => {
+      const { path, data } = await library.readAsset(r.params.id, r.params.assetId);
+      // An SVG opened as a document must not be able to run or fetch anything.
+      reply.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+      return reply.type(MEDIA_TYPES[path.slice(path.lastIndexOf('.') + 1)] ?? 'application/octet-stream').send(data);
+    });
 }

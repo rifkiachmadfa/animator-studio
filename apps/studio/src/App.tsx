@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useAuthoring } from './authoring/useAuthoring.js';
+import type { Authoring } from './authoring/useAuthoring.js';
 import { CaptionPanel } from './captions/CaptionPanel.js';
 import { PreviewPage } from './preview/PreviewPage.js';
 import { HorrorPanel } from './horror/HorrorPanel.js';
@@ -8,8 +8,7 @@ import { SfxPanel } from './sfx/SfxPanel.js';
 import { useLibraryPreview } from './sfx/useLibraryPreview.js';
 import { VoiceOverPanel } from './voiceover/VoiceOverPanel.js';
 
-export function App() {
-  const authoring = useAuthoring();
+export function App({ authoring }: { authoring: Authoring }) {
   const { built } = authoring;
   const preview = useLibraryPreview();
   const loadFiles = useCallback(

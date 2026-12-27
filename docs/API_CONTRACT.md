@@ -42,6 +42,7 @@ Clients should branch on `code`, not `message`.
 - Error codes: `409 EPISODE_NUMBER_TAKEN`, `409 PACKAGE_VERSION_CONFLICT`, `422 PACKAGE_INVALID` with `report: { valid, schemaVersion, validatorVersion, packageHash, errors: Issue[], warnings: Issue[], stats }`.
 - Deletes remove the files too. They answer `409 RENDER_IN_PROGRESS` while a job is running; waiting jobs are deleted with their episode.
 - Renders: `409 RENDER_FINISHED` on cancelling a completed, failed or cancelled job. `progress` is null unless the job is running or completed; `framesDone` counts within the current `stage` and restarts when the stage changes. `warnings` is filled when a job completes.
+- The Studio confirms that a video exists with `Range: bytes=0-0` on the output route and reads its size from `Content-Range`.
 - Output: `409 RENDER_NOT_COMPLETED`; `404 OUTPUT_MISSING` for a job completed before 3E; `416 RANGE_NOT_SATISFIABLE`. One byte range is supported; other `Range` forms get the whole file.
 - Job history is listed oldest first. A failed job is retried by creating a new one.
 
@@ -87,3 +88,59 @@ type Job = {
 | 3E | `GET /v1/renders/:jobId/output` | `Range` supported | `200`/`206 video/mp4`; `409` if not completed |
 
 `:packageRecordId` replaces the draft's `:packageId`, because a manifest `packageId` repeats across versions. The output route streams the file: local use needs no signed URL.
+
+## Library views (4B, ADR-008)
+Read-only. Both read the stored `package.zip`.
+
+| Method and path | Success |
+|---|---|
+| `GET /v1/packages/:packageRecordId/characters` | `200 { items: CharacterDefinition[] }`, each as in the package (Package 1.0) |
+| `GET /v1/packages/:packageRecordId/assets/:assetId/content` | `200` with the asset bytes and media type; sandboxing `Content-Security-Policy`; `404 NOT_FOUND` for an unknown asset |
+
+## Shared library (4B, ADR-008)
+Lists answer `{ items, nextCursor: null }`. Errors: `422 ASSET_INVALID`, `422 CHARACTER_INVALID` (with `details`), `409 CHARACTER_EXISTS`, `409 CHARACTER_ID_MISMATCH`.
+
+| Method and path | Request |
+|---|---|
+| `GET /v1/library/assets` | |
+| `POST /v1/library/assets?name&extension&license&category&tags` | bytes, `application/octet-stream`, at most 120 MB |
+| `POST /v1/library/assets/import` | `{ packageRecordId, assetId }` |
+| `PATCH /v1/library/assets/:sha256` | `{ name?, license?, category?, tags? }` |
+| `GET /v1/library/assets/:sha256/content` | |
+| `GET`, `POST /v1/library/characters` | `{ definition, assets: { assetId: sha256 }, name?, description?, tags?, note? }` |
+| `POST /v1/library/characters/import` | `{ packageRecordId, characterId }` |
+| `GET`, `PATCH /v1/library/characters/:id` | `{ name?, description?, tags?, references? }` |
+| `POST /v1/library/characters/:id/versions` | `{ definition, assets, note? }` |
+| `PUT /v1/episodes/:id/characters/:characterId` | `{ version }` |
+| `DELETE /v1/episodes/:id/characters/:characterId` | |
+
+## Art direction (4B extension, ADR-009)
+Errors: `422 ART_INVALID`, `409 ART_VERSION_CONFLICT`, `409 ASSET_EXISTS`, `422 PROPOSAL_INVALID`, `409 PROPOSAL_STALE`, `409 PROPOSAL_DECIDED`.
+
+| Method and path | Request |
+|---|---|
+| `GET`, `PUT /v1/art/documents/:kind?subject=` | `{ baseVersion, content }` |
+| `GET /v1/art/references?subjectType&subjectId` | |
+| `POST /v1/art/references` | `{ subjectType, subjectId, subjectVersion, sha256, purpose, note }` |
+| `DELETE /v1/art/references/:id` | |
+| `GET /v1/art/status` | approved versions and design asset hashes |
+| `GET`, `POST /v1/art/assets` | `{ key, name, kind, sha256, description?, note? }` |
+| `POST /v1/art/assets/:key/versions` | `{ sha256, note? }` |
+| `GET /v1/art/context?projectId&episodeId` | returns `application/zip` |
+| `POST /v1/art/proposals?projectId` | ZIP body, `application/zip`, at most 100 MB |
+| `GET /v1/art/proposals?projectId` | |
+| `GET /v1/art/proposals/:id`, `GET .../files?path=` | |
+| `POST /v1/art/proposals/:id/items/:ordinal` | `{ decision: approve, reject or revise, comment? }` |
+
+## Storyboard and scene editor (4C, ADR-011 proposed)
+| Method and path | Request | Success |
+|---|---|---|
+| `GET /v1/packages/:id/documents` | | `200 { documents: { manifest, assetIndex, renderProfile, scenes, characters }, storyboard, lock }` |
+| `POST /v1/packages/:id/revisions` | `{ scenes: { data, transitionIn?, transitionOut? }[], audio, storyboard: { sceneId: { title, description } }, characters: { libraryId, version }[], assets: { id, key, version }[] }`, at most 16 MB | `201 PackageRecord` |
+| `GET /v1/art/check?projectId&version` plus `characterId` or `assetKey` | | `200 { checks, guidance, references }` |
+
+Errors: `409 REVISION_CONFLICT`, `409 PACKAGE_VERSION_CONFLICT`, `422 SCENE_INVALID`, `422 CHARACTER_NOT_APPROVED`, `422 ASSET_UNAVAILABLE`, `422 PACKAGE_INVALID`.
+
+### Package reports (data model)
+- `reports/storyboard.json`: `{ [sceneId]: { title, description } }`
+- `reports/library-lock.json`: `{ basePackageHash, characters: { characterKey, libraryId, version }[], assets: { assetId, key, version, sha256 }[] }`

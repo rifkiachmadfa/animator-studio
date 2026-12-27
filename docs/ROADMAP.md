@@ -47,11 +47,13 @@ Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md
 - [x] Phase 3 accepted and closed by owner
 
 ## Phase 4 — Studio Production UI
-- [ ] Dashboard and project/episode browser
-- [ ] Persistent character and asset library
-- [ ] Storyboard and scene editor
-- [ ] Timeline and cue inspector
-- [ ] Render queue and output management
+- [x] Dashboard and project/episode browser (4A)
+- [x] Persistent character and asset library (4B, ADR-008)
+- [ ] Art direction and Claude asset continuity (4B extension; proposed in ADR-009 and ADR-010)
+- [x] Storyboard and scene editor (4C, ADR-011)
+- [x] Timeline and cue inspector (4D)
+- [x] Render queue and output management (4E)
+- [x] Phase 4 accepted by owner on 2026-12-27 (see [MILESTONE_CLOSURE.md](MILESTONE_CLOSURE.md) for test limits)
 
 ## Phase 5 — Optional Distribution & Production Hardening
 - [ ] Optional multi-user authentication and access control

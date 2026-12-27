@@ -14,9 +14,9 @@ In two terminals, from the repository root:
 pnpm --filter @cas/api start
 pnpm --filter @cas/studio dev
 ```
-Open the address Vite prints, with `#production` at the end (usually `http://localhost:5173/#production`). The proxy expects the API on port 4000.
+Open the address Vite prints (usually `http://localhost:5173/`); it shows the Dashboard. The sample package preview and authoring tools are under **Sample preview** (`#preview`). The proxy expects the API on port 4000.
 
-Create a project and an episode, import a package ZIP, press Render, then open Video to play or download the MP4. To zip the sample: `node scripts/zip-package.mjs cas-first-horror sample.zip`.
+Create a project and an episode under **Projects**, choose **Open in production**, import a package ZIP, press Review and render, check the snapshot, press Create render job, then open Video (or **Renders**) to play or download the MP4. To zip the sample: `node scripts/zip-package.mjs cas-first-horror sample.zip`.
 
 After `git pull`, run `pnpm install` and `pnpm build` again.
 

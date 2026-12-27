@@ -3,7 +3,7 @@
  * understand is rejected, never repaired. It has no DTD or entity support at all.
  */
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const ELEMENTS = new Set('svg g defs path rect circle ellipse line polyline polygon linearGradient radialGradient stop clipPath mask use title desc'.split(' '));
+export const SVG_ELEMENTS: ReadonlySet<string> = new Set('svg g defs path rect circle ellipse line polyline polygon linearGradient radialGradient stop clipPath mask use title desc'.split(' '));
 export const SVG_ATTRIBUTES: ReadonlySet<string> = new Set((
   'xmlns version id viewBox preserveAspectRatio width height x y x1 y1 x2 y2 cx cy r rx ry d points pathLength transform ' +
   'color fill fill-opacity fill-rule stroke stroke-width stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset stroke-opacity ' +
@@ -78,7 +78,7 @@ export function checkSvg(bytes: Uint8Array): void {
     open.lastIndex = at;
     const tag = open.exec(text) ?? fail('SVG_PARSE', 'Damaged markup');
     const name = tag[1]!;
-    if (!ELEMENTS.has(name)) fail('SVG_ELEMENT', `Element "${name.slice(0, 40)}" is not allowed`);
+    if (!SVG_ELEMENTS.has(name)) fail('SVG_ELEMENT', `Element "${name.slice(0, 40)}" is not allowed`);
     const node: Node = { name, children: [], refs: [], href: false };
     const attributes = new Map<string, string>();
     at = open.lastIndex;

@@ -1,3 +1,5 @@
 # CI Workflows
 
-Planned checks: schema validation, package security tests, TypeScript typecheck, lint, unit tests, app builds and render smoke test.
+`ci.yml` runs install, build, typecheck, unit/API tests and Studio browser tests.
+
+Not yet in CI: lint, scene-runtime browser tests, render smoke test.

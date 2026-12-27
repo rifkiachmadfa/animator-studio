@@ -45,7 +45,7 @@ export function PreviewPage({ loadFiles, side }: Props) {
 
   return (
     <div className="mx-auto flex min-h-full max-w-6xl flex-col bg-neutral-950 text-neutral-100 lg:h-full lg:flex-row">
-    <main className="flex h-dvh min-h-[560px] min-w-0 flex-1 flex-col gap-3 p-4 lg:h-full">
+    <main className="flex h-[85dvh] min-h-[560px] min-w-0 flex-1 flex-col gap-3 p-4 lg:h-full">
       <header>
         <h1 className="text-lg font-semibold">{ready?.pkg.manifest.title ?? 'CAS Studio Preview'}</h1>
         {notice && <p role="status" className="text-sm text-amber-400">{notice}</p>}

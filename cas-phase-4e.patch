@@ -1,0 +1,960 @@
+From 3c61340f62e44757d191870abe1dd1343f19ae6d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 19:44:26 +0700
+Subject: [PATCH] feat: Phase 4E render queue and output management (ADR-012
+ proposed)
+
+---
+ apps/studio/src/Root.tsx                      |   2 +
+ apps/studio/src/pages/DashboardPage.tsx       |   4 +-
+ apps/studio/src/pages/ProjectsPage.tsx        |   3 +-
+ apps/studio/src/production/ProductionPage.tsx |  42 +++--
+ apps/studio/src/production/api.ts             |  12 ++
+ apps/studio/src/renders/JobDetail.tsx         |  82 ++++++++++
+ apps/studio/src/renders/OutputPreview.tsx     |  45 ++++++
+ apps/studio/src/renders/RendersPage.tsx       | 143 ++++++++++++++++++
+ apps/studio/src/renders/ReviewAndRender.tsx   |  34 +++++
+ apps/studio/src/renders/SnapshotView.tsx      | 120 +++++++++++++++
+ apps/studio/src/renders/diagnostics.ts        |  16 ++
+ apps/studio/src/renders/snapshot.ts           |  61 ++++++++
+ apps/studio/src/shell/AppShell.tsx            |   3 +-
+ apps/studio/src/shell/routes.ts               |   4 +
+ apps/studio/src/storyboard/StoryboardPage.tsx |  11 +-
+ docs/API_CONTRACT.md                          |   1 +
+ docs/DECISIONS/ADR-012-render-report.md       |  12 ++
+ docs/LOCAL_USAGE.md                           |   2 +-
+ docs/PHASE_4_PLAN.md                          |   6 +
+ docs/RENDER_WORKFLOW.md                       |  25 +++
+ docs/ROADMAP.md                               |   2 +-
+ 21 files changed, 611 insertions(+), 19 deletions(-)
+ create mode 100644 apps/studio/src/renders/JobDetail.tsx
+ create mode 100644 apps/studio/src/renders/OutputPreview.tsx
+ create mode 100644 apps/studio/src/renders/RendersPage.tsx
+ create mode 100644 apps/studio/src/renders/ReviewAndRender.tsx
+ create mode 100644 apps/studio/src/renders/SnapshotView.tsx
+ create mode 100644 apps/studio/src/renders/diagnostics.ts
+ create mode 100644 apps/studio/src/renders/snapshot.ts
+ create mode 100644 docs/DECISIONS/ADR-012-render-report.md
+ create mode 100644 docs/RENDER_WORKFLOW.md
+
+diff --git a/apps/studio/src/Root.tsx b/apps/studio/src/Root.tsx
+index 8e32502..ef6f31d 100644
+--- a/apps/studio/src/Root.tsx
++++ b/apps/studio/src/Root.tsx
+@@ -8,6 +8,7 @@ import { AssetsPage } from './library/AssetsPage.js';
+ import { CharactersPage } from './library/CharactersPage.js';
+ import { ProjectsPage } from './pages/ProjectsPage.js';
+ import { ProductionPage } from './production/ProductionPage.js';
++import { RendersPage } from './renders/RendersPage.js';
+ import { AppShell } from './shell/AppShell.js';
+ import { StoryboardPage } from './storyboard/StoryboardPage.js';
+ import { parseRoute } from './shell/routes.js';
+@@ -27,6 +28,7 @@ export function Root() {
+       {route.page === 'dashboard' && <DashboardPage />}
+       {route.page === 'projects' && <ProjectsPage projectId={route.projectId} />}
+       {route.page === 'production' && <ProductionPage projectId={route.projectId} episodeId={route.episodeId} />}
++      {route.page === 'renders' && <RendersPage jobId={route.jobId} episodeId={route.episodeId} />}
+       {route.page === 'storyboard' && <StoryboardPage projectId={route.projectId} episodeId={route.episodeId} />}
+       {route.page === 'characters' && <CharactersPage id={route.id} projectId={route.projectId} />}
+       {route.page === 'assets' && <AssetsPage id={route.id} projectId={route.projectId} />}
+diff --git a/apps/studio/src/pages/DashboardPage.tsx b/apps/studio/src/pages/DashboardPage.tsx
+index c11c6b5..f54d6eb 100644
+--- a/apps/studio/src/pages/DashboardPage.tsx
++++ b/apps/studio/src/pages/DashboardPage.tsx
+@@ -2,7 +2,7 @@
+ import { useEffect, useState } from 'react';
+ import { useList, usePolling } from '../data/useList.js';
+ import { isActive, request, type Episode, type Job, type PackageRecord, type Project } from '../production/api.js';
+-import { productionHref, projectHref } from '../shell/routes.js';
++import { jobHref, productionHref, projectHref } from '../shell/routes.js';
+ import { Empty, ErrorNotice, JobStatus, linkClass, Loading, Page, Panel } from '../ui/index.js';
+ import { CreateProjectForm } from './CreateProjectForm.js';
+ 
+@@ -76,6 +76,7 @@ export function DashboardPage() {
+         </Panel>
+ 
+         <Panel title="Recent renders">
++          <a href="#renders" className={`text-sm ${linkClass}`}>All renders and outputs</a>
+           {jobs.loading && <Loading />}
+           {jobs.loaded && jobs.items.length === 0 && <Empty>No renders yet. Import a package into an episode, then render it.</Empty>}
+           <ul className="divide-y divide-line">
+@@ -87,6 +88,7 @@ export function DashboardPage() {
+                     {source ? <a href={source.href} className={linkClass}>{source.title}</a> : <span>Render {job.id.slice(0, 8)}</span>}
+                     <p className="text-neutral-500">{new Date(job.createdAt).toLocaleString()}</p>
+                   </div>
++                  <a href={jobHref(job.id)} className={`ml-auto ${linkClass}`}>Details</a>
+                   <JobStatus job={job} />
+                 </li>
+               );
+diff --git a/apps/studio/src/pages/ProjectsPage.tsx b/apps/studio/src/pages/ProjectsPage.tsx
+index 2732dee..7e1df0c 100644
+--- a/apps/studio/src/pages/ProjectsPage.tsx
++++ b/apps/studio/src/pages/ProjectsPage.tsx
+@@ -2,7 +2,7 @@
+ import { useState, type FormEvent } from 'react';
+ import { useList } from '../data/useList.js';
+ import { post, type Episode, type Project } from '../production/api.js';
+-import { productionHref, projectHref, storyboardHref } from '../shell/routes.js';
++import { episodeRendersHref, productionHref, projectHref, storyboardHref } from '../shell/routes.js';
+ import { Button, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
+ import { CreateProjectForm } from './CreateProjectForm.js';
+ 
+@@ -41,6 +41,7 @@ function Episodes({ project }: { project: Project }) {
+           <li key={e.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+             <span className="min-w-0 truncate">{e.number}. {e.title}</span>
+             <a href={storyboardHref(project.id, e.id)} className={`ml-auto ${linkClass}`} aria-label={`Open storyboard of ${e.title}`}>Storyboard</a>
++            <a href={episodeRendersHref(e.id)} className={linkClass} aria-label={`Open renders of ${e.title}`}>Renders</a>
+             <a href={productionHref(project.id, e.id)} className={linkClass} aria-label={`Open ${e.title} in production`}>Open in production</a>
+           </li>
+         ))}
+diff --git a/apps/studio/src/production/ProductionPage.tsx b/apps/studio/src/production/ProductionPage.tsx
+index f12691a..ae2eecb 100644
+--- a/apps/studio/src/production/ProductionPage.tsx
++++ b/apps/studio/src/production/ProductionPage.tsx
+@@ -1,13 +1,27 @@
+ /** Package import and renders of one episode (Phase 3F). All state lives in the API. */
+ import { useState } from 'react';
+ import { useList, usePolling } from '../data/useList.js';
+-import { productionHref } from '../shell/routes.js';
++import { OutputPreview } from '../renders/OutputPreview.js';
++import { ReviewAndRender } from '../renders/ReviewAndRender.js';
++import { episodeRendersHref, jobHref, productionHref, storyboardHref } from '../shell/routes.js';
+ import { Button, Empty, ErrorNotice, fieldClass, JobStatus, linkClass, Loading, Page, Panel } from '../ui/index.js';
+-import { importZip, isActive, outputUrl, post, type Episode, type Job, type PackageRecord, type Project } from './api.js';
++import { importZip, isActive, post, type Episode, type Job, type PackageRecord, type Project } from './api.js';
++
++/** Asks for the file only once the section is opened. */
++function Video({ jobId }: { jobId: string }) {
++  const [open, setOpen] = useState(false);
++  return (
++    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
++      <summary className="cursor-pointer">Video</summary>
++      {open && <OutputPreview jobId={jobId} />}
++    </details>
++  );
++}
+ 
+ function Workbench({ episodeId }: { episodeId: string }) {
+   const [error, setError] = useState('');
+   const [busy, setBusy] = useState(false);
++  const [review, setReview] = useState('');
+   const packages = useList<PackageRecord>(`/episodes/${episodeId}/packages`);
+   const jobs = useList<Job>(`/renders?episodeId=${episodeId}`);
+   usePolling(jobs.items.some(isActive), jobs.settled, jobs.reload);
+@@ -52,11 +66,14 @@ function Workbench({ episodeId }: { episodeId: string }) {
+             <li key={p.id} className="space-y-1 py-2 text-sm">
+               <div className="flex items-center justify-between gap-2">
+                 <span>{p.title} v{p.packageVersion} <span className="text-neutral-500">({(p.totalFrames / p.fps).toFixed(1)} s, {p.fps} FPS)</span></span>
+-                <Button primary disabled={busy} onClick={() => void act(async () => {
+-                  await post<Job>('/renders', { packageRecordId: p.id });
+-                  jobs.reload();
+-                })}>Render</Button>
++                <Button primary aria-expanded={review === p.id} onClick={() => setReview(review === p.id ? '' : p.id)}>
++                  {review === p.id ? 'Close review' : 'Review and render'}
++                </Button>
+               </div>
++              {packages.items.some((o) => o.packageId === p.packageId && o.packageVersion > p.packageVersion) && (
++                <p className="text-neutral-500">A newer version of this package exists.</p>
++              )}
++              {review === p.id && <ReviewAndRender recordId={p.id} created={() => { setReview(''); jobs.reload(); }} />}
+               {p.warnings.length > 0 && (
+                 <details className="text-amber-400">
+                   <summary className="cursor-pointer">{p.warnings.length} package warnings</summary>
+@@ -95,12 +112,9 @@ function Workbench({ episodeId }: { episodeId: string }) {
+                   })}>Cancel render</Button>
+                 )}
+                 {job.status === 'completed' && (
+-                  <details>
+-                    <summary className="cursor-pointer">Video</summary>
+-                    <video controls preload="metadata" src={outputUrl(job.id)} className="my-2 max-h-96" />
+-                    <a href={outputUrl(job.id)} download={`cas-${job.id}.mp4`} className={linkClass}>Download MP4</a>
+-                  </details>
++                  <Video jobId={job.id} />
+                 )}
++                <a href={jobHref(job.id)} className={linkClass}>Render details</a>
+               </li>
+             );
+           })}
+@@ -136,6 +150,12 @@ export function ProductionPage({ projectId, episodeId }: { projectId: string; ep
+           </select>
+         </label>
+       </div>
++      {episodeId && known && (
++        <p className="flex gap-4 text-sm">
++          <a className={linkClass} href={storyboardHref(projectId, episodeId)}>Edit storyboard</a>
++          <a className={linkClass} href={episodeRendersHref(episodeId)}>Render history of this episode</a>
++        </p>
++      )}
+       {episodeId && known
+         ? <Workbench key={episodeId} episodeId={episodeId} />
+         : <Empty>{episodeId && episodes.loaded ? 'That episode was not found. Choose another.' : 'Choose a project and an episode to import packages and render.'}</Empty>}
+diff --git a/apps/studio/src/production/api.ts b/apps/studio/src/production/api.ts
+index c2536a4..ee9500f 100644
+--- a/apps/studio/src/production/api.ts
++++ b/apps/studio/src/production/api.ts
+@@ -4,12 +4,14 @@ export interface Episode { id: string; projectId: string; number: number; title:
+ export interface Issue { code: string; file: string; message: string }
+ export interface PackageRecord {
+   id: string; episodeId: string; title: string; packageVersion: number; fps: number; totalFrames: number; warnings: Issue[];
++  packageId: string; packageHash: string; validatorVersion: string; createdAt: string;
+ }
+ export interface AssetRecord { id: string; type: 'svg' | 'image' | 'audio' | 'font'; path: string; bytes: number; sha256: string; license: string | null }
+ export interface Job {
+   id: string; packageRecordId: string; status: 'pending' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+   progress: { stage: string; framesDone: number; framesTotal: number } | null;
+   cancelRequested: boolean; error: { code: string; message: string } | null; warnings: string[]; createdAt: string;
++  attempt: number; startedAt: string | null; finishedAt: string | null;
+ }
+ 
+ export const isActive = (job: Job) => job.status === 'pending' || job.status === 'queued' || job.status === 'running';
+@@ -53,6 +55,16 @@ export async function all<T>(path: string): Promise<T[]> {
+ 
+ export const outputUrl = (jobId: string) => `/v1/renders/${jobId}/output`;
+ 
++/** Asks the API for the first byte of a video: proof that the file is there, and its size. */
++export async function outputSize(jobId: string, signal?: AbortSignal): Promise<number> {
++  const response = await fetch(outputUrl(jobId), { headers: { range: 'bytes=0-0' }, ...(signal ? { signal } : {}) }).catch(() => null);
++  const size = Number(response?.headers.get('content-range')?.split('/')[1]);
++  if (response?.status === 206 && size > 0) return size;
++  const body = await response?.json().catch(() => null) as { error?: { code: string; message: string } } | null | undefined;
++  throw new Error(body?.error ? `${body.error.code}: ${body.error.message}`
++    : response ? `The video is not readable (HTTP ${response.status}).` : 'Cannot reach the CAS API. Is it running?');
++}
++
+ export const send = <T>(method: 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown) => request<T>(path, body === undefined
+   ? { method }
+   : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+diff --git a/apps/studio/src/renders/JobDetail.tsx b/apps/studio/src/renders/JobDetail.tsx
+new file mode 100644
+index 0000000..c52af6e
+--- /dev/null
++++ b/apps/studio/src/renders/JobDetail.tsx
+@@ -0,0 +1,82 @@
++/** One job: its state from the API, its input snapshot and its video. */
++import { isActive, type Job } from '../production/api.js';
++import { jobHref, productionHref, storyboardHref } from '../shell/routes.js';
++import { Button, ErrorNotice, JobStatus, linkClass, Loading, Panel } from '../ui/index.js';
++import { hintFor } from './diagnostics.js';
++import { OutputPreview } from './OutputPreview.js';
++import { useSnapshot } from './snapshot.js';
++import { SnapshotView } from './SnapshotView.js';
++
++const time = (value: string | null) => (value ? new Date(value).toLocaleString() : '–');
++
++export function JobProgress({ job }: { job: Job }) {
++  if (job.status !== 'running' || !job.progress) return null;
++  const { stage, framesDone, framesTotal } = job.progress;
++  return (
++    <div className="space-y-1">
++      <progress className="h-2 w-full accent-accent" value={framesDone} max={framesTotal} aria-label={`Stage ${stage}`} />
++      {/* The count restarts with each stage, so it is not a percentage of the whole job. */}
++      <p className="tabular-nums text-neutral-400">Stage {stage}: {framesDone}/{framesTotal} frames</p>
++    </div>
++  );
++}
++
++export function JobDetail({ job, history, busy, cancel, again }: {
++  job: Job;
++  /** Every job of the same snapshot, oldest first. */
++  history: readonly Job[];
++  busy: boolean;
++  cancel(): void;
++  again(): void;
++}) {
++  const { snapshot, error, reload } = useSnapshot(job.packageRecordId);
++  return (
++    <Panel title={`Render ${job.id}`}>
++      <div className="space-y-2 text-sm">
++        <p className="flex flex-wrap items-center justify-between gap-2">
++          <JobStatus job={job} />
++          <span className="text-neutral-400">Created {time(job.createdAt)}. Started {time(job.startedAt)}. Finished {time(job.finishedAt)}. Attempts: {job.attempt}.</span>
++        </p>
++        <JobProgress job={job} />
++        {job.error && (
++          <div className="rounded border border-red-800 bg-red-950 p-2 text-red-200">
++            <p className="whitespace-pre-wrap break-words">{job.error.code}: {job.error.message}</p>
++            <p>{hintFor(job.error.code)}</p>
++          </div>
++        )}
++        {job.warnings.map((w) => <p key={w} className="text-amber-400">Warning: {w}</p>)}
++        <div className="flex flex-wrap gap-2">
++          {isActive(job)
++            ? <Button disabled={busy || job.cancelRequested} onClick={cancel}>Cancel render</Button>
++            : <Button disabled={busy || !snapshot} onClick={again}>Render this snapshot again (new job)</Button>}
++        </div>
++        {job.status === 'completed' && <OutputPreview jobId={job.id} />}
++        {history.length > 1 && (
++          <details>
++            <summary className="cursor-pointer">{history.length} jobs of this snapshot</summary>
++            <ul className="py-1">
++              {history.map((h) => (
++                <li key={h.id} className="flex gap-3">
++                  <a className={linkClass} href={jobHref(h.id)} aria-current={h.id === job.id ? 'true' : undefined}>{time(h.createdAt)}</a>
++                  <JobStatus job={h} />
++                  {h.error && <span className="text-red-400">{h.error.code}</span>}
++                </li>
++              ))}
++            </ul>
++          </details>
++        )}
++        <ErrorNotice message={error && `The input snapshot cannot be read.\n${error}`} onRetry={reload} />
++        {!snapshot && !error && <Loading />}
++        {snapshot && (
++          <>
++            <p className="flex flex-wrap gap-3">
++              <a className={linkClass} href={storyboardHref(snapshot.project.id, snapshot.episode.id)}>Edit the episode</a>
++              <a className={linkClass} href={productionHref(snapshot.project.id, snapshot.episode.id)}>Episode in Production</a>
++            </p>
++            <SnapshotView snapshot={snapshot} />
++          </>
++        )}
++      </div>
++    </Panel>
++  );
++}
+diff --git a/apps/studio/src/renders/OutputPreview.tsx b/apps/studio/src/renders/OutputPreview.tsx
+new file mode 100644
+index 0000000..72db488
+--- /dev/null
++++ b/apps/studio/src/renders/OutputPreview.tsx
+@@ -0,0 +1,45 @@
++/** A completed video, shown only after the API confirms that the file is there. */
++import { useEffect, useState } from 'react';
++import { outputSize, outputUrl } from '../production/api.js';
++import { ErrorNotice, linkClass, Loading } from '../ui/index.js';
++
++const sizeText = (bytes: number) => (bytes < 1024 * 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
++
++export function OutputPreview({ jobId }: { jobId: string }) {
++  const [size, setSize] = useState<number>();
++  const [error, setError] = useState('');
++  const [meta, setMeta] = useState('');
++  const [attempt, setAttempt] = useState(0);
++
++  useEffect(() => {
++    const abort = new AbortController();
++    setSize(undefined);
++    setError('');
++    setMeta('');
++    outputSize(jobId, abort.signal).then(
++      (n) => !abort.signal.aborted && setSize(n),
++      (e: Error) => !abort.signal.aborted && setError(e.message),
++    );
++    return () => abort.abort();
++  }, [jobId, attempt]);
++
++  return (
++    <div className="space-y-2 text-sm">
++      <ErrorNotice message={error} onRetry={() => setAttempt((n) => n + 1)} />
++      {size === undefined && !error && <Loading />}
++      {size !== undefined && (
++        <>
++          <video controls preload="metadata" src={outputUrl(jobId)} className="max-h-96 w-full bg-black"
++            onLoadedMetadata={(e) => {
++              const v = e.currentTarget;
++              setMeta(`${v.videoWidth} × ${v.videoHeight}, ${v.duration.toFixed(2)} s (as read by this browser)`);
++            }}
++            onError={() => setError('This browser cannot play the file. It may be damaged; download it to check, or render the snapshot again.')} />
++          <p className="text-neutral-400">cas-{jobId}.mp4, {sizeText(size)}{meta && `, ${meta}`}</p>
++          <p className="break-all text-neutral-500">Stored in the CAS data folder under projects/…/renders/{jobId}/video.mp4.</p>
++          <a href={outputUrl(jobId)} download={`cas-${jobId}.mp4`} className={linkClass}>Download MP4</a>
++        </>
++      )}
++    </div>
++  );
++}
+diff --git a/apps/studio/src/renders/RendersPage.tsx b/apps/studio/src/renders/RendersPage.tsx
+new file mode 100644
+index 0000000..b8940a8
+--- /dev/null
++++ b/apps/studio/src/renders/RendersPage.tsx
+@@ -0,0 +1,143 @@
++/** Render queue, history and outputs across all episodes. Every state comes from the API. */
++import { useEffect, useState } from 'react';
++import { useList, usePolling } from '../data/useList.js';
++import { isActive, post, type Job, type Project } from '../production/api.js';
++import { jobHref } from '../shell/routes.js';
++import { Button, Empty, ErrorNotice, fieldClass, JobStatus, linkClass, Loading, Page, Panel } from '../ui/index.js';
++import { hintFor } from './diagnostics.js';
++import { JobDetail, JobProgress } from './JobDetail.js';
++import { useSources } from './snapshot.js';
++
++const STATUSES: Job['status'][] = ['pending', 'queued', 'running', 'completed', 'failed', 'cancelled'];
++/** A queued job is normally claimed within a second. */
++const WORKER_PATIENCE_MS = 15_000;
++
++/** The API does not report worker health, so this only says what can be seen. */
++function useWaiting(jobs: readonly Job[]): boolean {
++  const oldest = jobs.some((j) => j.status === 'running') ? undefined : jobs.find((j) => j.status === 'queued')?.id;
++  const [waiting, setWaiting] = useState('');
++  useEffect(() => {
++    if (!oldest) return;
++    const timer = setTimeout(() => setWaiting(oldest), WORKER_PATIENCE_MS);
++    return () => clearTimeout(timer);
++  }, [oldest]);
++  return oldest !== undefined && waiting === oldest;
++}
++
++export function RendersPage({ jobId, episodeId }: { jobId: string; episodeId: string }) {
++  const jobs = useList<Job>('/renders');
++  const projects = useList<Project>('/projects');
++  const [tab, setTab] = useState<'queue' | 'outputs'>('queue');
++  const [status, setStatus] = useState('');
++  const [projectId, setProjectId] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++  usePolling(jobs.items.some(isActive), jobs.settled, jobs.reload);
++  const { sources, reload: reloadSources } = useSources(jobs.items.map((j) => j.packageRecordId));
++  const waiting = useWaiting(jobs.items);
++
++  async function act(action: () => Promise<unknown>) {
++    setBusy(true);
++    setError('');
++    try {
++      await action();
++    } catch (e) {
++      setError((e as Error).message);
++    } finally {
++      setBusy(false);
++      jobs.reload();
++    }
++  }
++
++  const selected = jobs.items.find((j) => j.id === jobId);
++  const shown = [...jobs.items].reverse().filter((job) => {
++    const source = sources[job.packageRecordId];
++    return (tab === 'outputs' ? job.status === 'completed' : !status || job.status === status)
++      && (!projectId || source?.project.id === projectId)
++      && (!episodeId || source?.episode.id === episodeId);
++  });
++
++  return (
++    <Page title="Renders">
++      <ErrorNotice message={jobs.error && `${jobs.error}\nThe statuses shown may be out of date.`} onRetry={() => { jobs.reload(); projects.reload(); reloadSources(); }} />
++      <ErrorNotice message={error} />
++      {waiting && (
++        <p role="status" className="text-sm text-amber-400">
++          No worker has taken the queued job yet. If this continues, run “pnpm build”, restart the API and check its log.
++        </p>
++      )}
++
++      {jobId && !selected && jobs.loaded && <Empty>That render job was not found. It may have been removed with its episode.</Empty>}
++      {selected && (
++        <>
++          <a className={`text-sm ${linkClass}`} href="#renders">Close details</a>
++          <JobDetail key={selected.id} job={selected} busy={busy}
++            history={jobs.items.filter((j) => j.packageRecordId === selected.packageRecordId)}
++            cancel={() => void act(() => post<Job>(`/renders/${selected.id}/cancel`))}
++            again={() => void act(async () => {
++              const job = await post<Job>('/renders', { packageRecordId: selected.packageRecordId });
++              location.hash = jobHref(job.id);
++            })} />
++        </>
++      )}
++
++      <div className="flex flex-wrap items-center gap-2 text-sm">
++        {(['queue', 'outputs'] as const).map((t) => (
++          <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)}
++            className="rounded px-3 py-1.5 text-neutral-400 aria-pressed:bg-neutral-800 aria-pressed:text-accent">
++            {t === 'queue' ? 'Queue and history' : 'Outputs'}
++          </button>
++        ))}
++        <select aria-label="Project" className={`ml-auto ${fieldClass}`} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
++          <option value="">All projects</option>
++          {projects.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
++        </select>
++        {tab === 'queue' && (
++          <select aria-label="Status" className={fieldClass} value={status} onChange={(e) => setStatus(e.target.value)}>
++            <option value="">All statuses</option>
++            {STATUSES.map((s) => <option key={s}>{s}</option>)}
++          </select>
++        )}
++        <Button onClick={() => { jobs.reload(); reloadSources(); }}>Refresh</Button>
++        {episodeId && <a className={linkClass} href="#renders">Show all episodes</a>}
++      </div>
++
++      <Panel title={tab === 'queue' ? 'Jobs, newest first' : 'Completed renders'}>
++        {jobs.loading && <Loading />}
++        {jobs.loaded && shown.length === 0 && (
++          <Empty>{jobs.items.length === 0 ? 'No renders yet. Review a package in Production to create one.' : 'Nothing matches these filters.'}</Empty>
++        )}
++        <ul className="divide-y divide-line text-sm">
++          {shown.map((job) => {
++            const source = sources[job.packageRecordId];
++            return (
++              <li key={job.id} className="space-y-1 py-2">
++                <p className="flex flex-wrap items-center justify-between gap-2">
++                  <span>
++                    {source ? `${source.project.name} / ${source.episode.number}. ${source.episode.title} / ${source.record.title} v${source.record.packageVersion}` : 'Source not loaded'}
++                  </span>
++                  <JobStatus job={job} />
++                </p>
++                <p className="break-all text-neutral-500">
++                  Job {job.id}. Created {new Date(job.createdAt).toLocaleString()}
++                  {job.startedAt && `, started ${new Date(job.startedAt).toLocaleString()}`}
++                  {job.finishedAt && `, finished ${new Date(job.finishedAt).toLocaleString()}`}
++                  {tab === 'outputs' && source && `. ${source.record.fps} FPS, ${(source.record.totalFrames / source.record.fps).toFixed(1)} s`}
++                </p>
++                <JobProgress job={job} />
++                {job.error && <p className="text-red-400">{job.error.code}: {job.error.message} {hintFor(job.error.code)}</p>}
++                {job.warnings.map((w) => <p key={w} className="text-amber-400">Warning: {w}</p>)}
++                <p className="flex flex-wrap items-center gap-3">
++                  <a className={linkClass} href={jobHref(job.id)}>{tab === 'outputs' ? 'Preview and download' : 'Details'}</a>
++                  {isActive(job) && (
++                    <Button disabled={busy || job.cancelRequested} onClick={() => void act(() => post<Job>(`/renders/${job.id}/cancel`))}>Cancel render</Button>
++                  )}
++                </p>
++              </li>
++            );
++          })}
++        </ul>
++      </Panel>
++    </Page>
++  );
++}
+diff --git a/apps/studio/src/renders/ReviewAndRender.tsx b/apps/studio/src/renders/ReviewAndRender.tsx
+new file mode 100644
+index 0000000..a5fb22b
+--- /dev/null
++++ b/apps/studio/src/renders/ReviewAndRender.tsx
+@@ -0,0 +1,34 @@
++/** The step before a job exists: what will be rendered, then the button that queues it. */
++import { useState } from 'react';
++import { post, type Job } from '../production/api.js';
++import { Button, ErrorNotice, Loading } from '../ui/index.js';
++import { useSnapshot } from './snapshot.js';
++import { SnapshotView } from './SnapshotView.js';
++
++export function ReviewAndRender({ recordId, created }: { recordId: string; created(job: Job): void }) {
++  const { snapshot, error, reload } = useSnapshot(recordId);
++  const [busy, setBusy] = useState(false);
++  const [failed, setFailed] = useState('');
++
++  async function create() {
++    setBusy(true);
++    setFailed('');
++    try {
++      created(await post<Job>('/renders', { packageRecordId: recordId }));
++    } catch (e) {
++      setFailed((e as Error).message);
++    } finally {
++      setBusy(false);
++    }
++  }
++
++  return (
++    <div className="space-y-2 rounded border border-line p-3">
++      <ErrorNotice message={error && `The stored package cannot be read, so it cannot be rendered.\n${error}`} onRetry={reload} />
++      {!snapshot && !error && <Loading />}
++      {snapshot && <SnapshotView snapshot={snapshot} />}
++      <ErrorNotice message={failed} />
++      <Button primary disabled={!snapshot || busy} onClick={() => void create()}>{busy ? 'Creating…' : 'Create render job'}</Button>
++    </div>
++  );
++}
+diff --git a/apps/studio/src/renders/SnapshotView.tsx b/apps/studio/src/renders/SnapshotView.tsx
+new file mode 100644
+index 0000000..a2c9a6d
+--- /dev/null
++++ b/apps/studio/src/renders/SnapshotView.tsx
+@@ -0,0 +1,120 @@
++/** Identity, effective configuration, versions and hashes of one package snapshot. */
++import { useEffect, useState, type ReactNode } from 'react';
++import type { ArtDocument } from '../art/shared.js';
++import { request } from '../production/api.js';
++import type { Snapshot } from './snapshot.js';
++
++/**
++ * Approval as it is now, for comparison only: it is not part of the snapshot and
++ * changes nothing in it.
++ */
++function useCurrentArt(snapshot: Snapshot) {
++  const [current, setCurrent] = useState<{ series?: number; approved: Record<string, number | null> }>({ approved: {} });
++  useEffect(() => {
++    let stale = false;
++    const read = (path: string) => request<ArtDocument>(path).catch(() => undefined);
++    void (async () => {
++      const series = await read(`/art/documents/series?subject=${snapshot.project.id}`);
++      const approved: Record<string, number | null> = {};
++      for (const { libraryId } of snapshot.lock.characters) {
++        const found = await read(`/art/documents/character?subject=${encodeURIComponent(libraryId)}`);
++        if (found) approved[libraryId] = found.content.approvedVersion;
++      }
++      if (!stale) setCurrent({ ...(series ? { series: series.version } : {}), approved });
++    })();
++    return () => void (stale = true);
++  }, [snapshot]);
++  return current;
++}
++
++const Facts = ({ rows }: { rows: [string, ReactNode][] }) => (
++  <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1">
++    {rows.map(([label, value]) => (
++      <div key={label} className="contents">
++        <dt className="text-neutral-400">{label}</dt>
++        <dd className="break-all">{value}</dd>
++      </div>
++    ))}
++  </dl>
++);
++const Heading = ({ children }: { children: string }) => <h4 className="pt-2 font-semibold">{children}</h4>;
++
++export function SnapshotView({ snapshot }: { snapshot: Snapshot }) {
++  const { record, episode, project, documents, lock, assets } = snapshot;
++  const { manifest, renderProfile: profile, characters, scenes } = documents;
++  const current = useCurrentArt(snapshot);
++  const sounds = [...(manifest.audio ?? []), ...scenes.flatMap((s) => s.audio)];
++  const soundIds = [...new Set(sounds.map((c) => c.assetId))];
++  const asset = (id: string) => assets.find((a) => a.id === id);
++  const design = (id: string) => lock.assets.find((a) => a.assetId === id && a.sha256 === asset(id)?.sha256);
++
++  return (
++    <div className="space-y-2 text-sm">
++      <Heading>Snapshot</Heading>
++      <Facts rows={[
++        ['Series (project)', `${project.name} (${project.id})`],
++        ['Episode', `${episode.number}. ${episode.title} (${episode.id})`],
++        ['Package', `${record.title} v${record.packageVersion} (${record.packageId}, schema ${manifest.schemaVersion})`],
++        ['Package SHA-256', <code key="h">{record.packageHash}</code>],
++        ['Validated by', `validator ${record.validatorVersion} at import, ${new Date(record.createdAt).toLocaleString()}`],
++      ]} />
++
++      <Heading>Effective render configuration</Heading>
++      <Facts rows={[
++        ['Resolution', `${profile.width} × ${profile.height}`],
++        ['Frame rate', `${profile.fps} FPS`],
++        ['Length', `${record.totalFrames} frames (${(record.totalFrames / record.fps).toFixed(2)} s)`],
++        ['Video', `${profile.container.toUpperCase()}, ${profile.video.codec}, ${profile.video.pixelFormat}, CRF ${profile.video.crf}, ${profile.color}`],
++        ['Audio', sounds.length === 0 ? 'No audio cues: the video has no audio stream'
++          : `${profile.audio.codec}, ${profile.audio.bitrateKbps} kbit/s, ${profile.audio.sampleRate} Hz, ${profile.audio.channels} channels`],
++      ]} />
++      <p className="text-neutral-500">The configuration comes from the package’s render profile. The API has no per-job settings.</p>
++
++      <Heading>Characters</Heading>
++      {characters.length === 0 && <p className="text-neutral-400">None.</p>}
++      <ul className="space-y-1">
++        {characters.map((c) => {
++          const pin = lock.characters.find((l) => l.characterKey === c.id);
++          const approved = pin ? current.approved[pin.libraryId] : undefined;
++          return (
++            <li key={c.id}>
++              {c.name} ({c.id}), design version {c.designVersion}, {c.status}.{' '}
++              {pin ? `Library ${pin.libraryId} version ${pin.version}.` : 'Copy inside the package, not linked to a library version.'}
++              {pin && approved !== undefined && approved !== pin.version && (
++                <span className="text-amber-400"> Approved now: {approved ?? 'none'}. This snapshot keeps version {pin.version}.</span>
++              )}
++            </li>
++          );
++        })}
++      </ul>
++
++      <Heading>Audio references</Heading>
++      {soundIds.length === 0 && <p className="text-neutral-400">None.</p>}
++      <ul>
++        {soundIds.map((id) => (
++          <li key={id}>{id}: {sounds.filter((c) => c.assetId === id).length} cues{asset(id) ? '' : ' (not in the asset index)'}</li>
++        ))}
++      </ul>
++
++      <details>
++        <summary className="cursor-pointer">{assets.length} assets and their SHA-256</summary>
++        <ul className="max-h-60 space-y-1 overflow-auto py-1">
++          {assets.map((a) => (
++            <li key={a.id} className="break-all">
++              {a.id} ({a.type}{design(a.id) ? `, library ${design(a.id)!.key} version ${design(a.id)!.version}` : ''}) <code className="text-neutral-500">{a.sha256}</code>
++            </li>
++          ))}
++        </ul>
++      </details>
++      <p className="text-neutral-500">
++        Library links are read from the package’s own report. Series Bible version now: {current.series ?? 'unknown'}; the version at render time is not recorded.
++      </p>
++      {record.warnings.length > 0 && (
++        <details className="text-amber-400">
++          <summary className="cursor-pointer">{record.warnings.length} package warnings</summary>
++          <ul className="list-disc pl-5">{record.warnings.map((w, i) => <li key={i}>{w.code} {w.file}: {w.message}</li>)}</ul>
++        </details>
++      )}
++    </div>
++  );
++}
+diff --git a/apps/studio/src/renders/diagnostics.ts b/apps/studio/src/renders/diagnostics.ts
+new file mode 100644
+index 0000000..e5eb89d
+--- /dev/null
++++ b/apps/studio/src/renders/diagnostics.ts
+@@ -0,0 +1,16 @@
++/** What a user can do about each error code of the render worker and queue. */
++const HINTS: Record<string, string> = {
++  BROWSER_NOT_INSTALLED: 'Run "pnpm --filter @cas/render-worker install-browser", then create a new job.',
++  FFMPEG_NOT_FOUND: 'Install FFmpeg with libx264 and put ffmpeg and ffprobe on PATH (apps/api/README.md).',
++  FFMPEG_UNSUPPORTED: 'This FFmpeg build cannot encode the output. Install one with libx264 and AAC.',
++  PACKAGE_INVALID: 'The stored package cannot be loaded. Import or save a corrected package version.',
++  PACKAGE_FILE_MISSING: 'The stored package.zip is gone from the data folder. Import the package again.',
++  FRAME_COUNT_MISMATCH: 'The stored package no longer matches its record. Import it again.',
++  OUTPUT_INVALID: 'The encoded video failed validation and was not kept.',
++  OUTPUT_ERROR: 'The video could not be stored. Check free disk space and permissions of the data folder.',
++  WORKER_LOST: 'The worker stopped or CAS was closed during the render.',
++  WORKER_START_FAILED: 'The worker process could not start. Run "pnpm build" and restart the API.',
++  RENDER_ERROR: 'The browser or encoder failed. The API log has the full message.',
++};
++
++export const hintFor = (code: string) => HINTS[code] ?? 'See the API log for details.';
+diff --git a/apps/studio/src/renders/snapshot.ts b/apps/studio/src/renders/snapshot.ts
+new file mode 100644
+index 0000000..da5c544
+--- /dev/null
++++ b/apps/studio/src/renders/snapshot.ts
+@@ -0,0 +1,61 @@
++/**
++ * What a render of one stored package will draw, read through existing endpoints.
++ * A stored package never changes, so this is also what an earlier job of it drew.
++ */
++import type { LibraryLock, PackageDocuments } from '@cas/contracts';
++import { useEffect, useState } from 'react';
++import { all, request, type AssetRecord, type Episode, type PackageRecord, type Project } from '../production/api.js';
++
++export interface Source { record: PackageRecord; episode: Episode; project: Project }
++export interface Snapshot extends Source {
++  documents: PackageDocuments;
++  lock: LibraryLock;
++  assets: AssetRecord[];
++}
++
++export async function loadSource(recordId: string): Promise<Source> {
++  const record = await request<PackageRecord>(`/packages/${recordId}`);
++  const episode = await request<Episode>(`/episodes/${record.episodeId}`);
++  const project = await request<Project>(`/projects/${episode.projectId}`);
++  return { record, episode, project };
++}
++
++/** The package, episode and project of each job, loaded once per record. */
++export function useSources(recordIds: readonly string[]) {
++  const [sources, setSources] = useState<Record<string, Source>>({});
++  const key = [...new Set(recordIds)].sort().join(',');
++  const [attempt, setAttempt] = useState(0);
++  useEffect(() => {
++    let stale = false;
++    for (const id of key ? key.split(',') : []) {
++      loadSource(id).then(
++        (source) => !stale && setSources((old) => ({ ...old, [id]: source })),
++        () => { /* The row keeps the job id. */ },
++      );
++    }
++    return () => void (stale = true);
++  }, [key, attempt]);
++  return { sources, reload: () => setAttempt((n) => n + 1) };
++}
++
++export function useSnapshot(recordId: string) {
++  const [state, setState] = useState<{ id: string; snapshot?: Snapshot; error?: string }>();
++  const [attempt, setAttempt] = useState(0);
++  useEffect(() => {
++    let stale = false;
++    void (async () => {
++      const [source, content, assets] = await Promise.all([
++        loadSource(recordId),
++        request<{ documents: PackageDocuments; lock: LibraryLock }>(`/packages/${recordId}/documents`),
++        all<AssetRecord>(`/packages/${recordId}/assets`),
++      ]);
++      return { ...source, documents: content.documents, lock: content.lock, assets };
++    })().then(
++      (snapshot) => !stale && setState({ id: recordId, snapshot }),
++      (e: Error) => !stale && setState({ id: recordId, error: e.message }),
++    );
++    return () => void (stale = true);
++  }, [recordId, attempt]);
++  const current = state?.id === recordId ? state : undefined;
++  return { snapshot: current?.snapshot, error: current?.error ?? '', reload: () => setAttempt((n) => n + 1) };
++}
+diff --git a/apps/studio/src/shell/AppShell.tsx b/apps/studio/src/shell/AppShell.tsx
+index 76f5ce2..e049901 100644
+--- a/apps/studio/src/shell/AppShell.tsx
++++ b/apps/studio/src/shell/AppShell.tsx
+@@ -7,13 +7,14 @@ const ICONS: Record<Route['page'], string> = {
+   characters: 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 20c1-4 4-6 8-6s7 2 8 6',
+   assets: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
+   production: 'M4 5h16v14H4zM10 9l5 3-5 3z',
++  renders: 'M4 6h16M4 12h16M4 18h10',
+   storyboard: 'M3 5h8v6H3zM13 5h8v6h-8zM3 13h8v6H3zM13 13h8v6h-8z',
+   art: 'M12 3a9 9 0 1 0 0 18c2 0 1-3 3-3h3a3 3 0 0 0 3-3c0-7-4-12-9-12zM7 11h.01M10 7h.01M15 7h.01',
+   preview: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
+ };
+ 
+ const MAIN = [
+-  ['dashboard', 'Dashboard'], ['projects', 'Projects'], ['characters', 'Characters'], ['assets', 'Assets'], ['art', 'Art Direction'], ['storyboard', 'Storyboard'], ['production', 'Production'],
++  ['dashboard', 'Dashboard'], ['projects', 'Projects'], ['characters', 'Characters'], ['assets', 'Assets'], ['art', 'Art Direction'], ['storyboard', 'Storyboard'], ['production', 'Production'], ['renders', 'Renders'],
+ ] as const;
+ 
+ function Item({ page, label, current }: { page: Route['page']; label: string; current: Route['page'] }) {
+diff --git a/apps/studio/src/shell/routes.ts b/apps/studio/src/shell/routes.ts
+index 0c7cffa..413c430 100644
+--- a/apps/studio/src/shell/routes.ts
++++ b/apps/studio/src/shell/routes.ts
+@@ -5,6 +5,7 @@ export type Route =
+   /** `id` is a library character, 'new' or 'from'; `projectId` belongs to 'from'. */
+   | { page: 'characters' | 'assets'; id: string; projectId: string }
+   | { page: 'production' | 'storyboard'; projectId: string; episodeId: string }
++  | { page: 'renders'; jobId: string; episodeId: string }
+   /** `section` is a tab of Art Direction; `id` is a project, asset or proposal. */
+   | { page: 'art'; section: string; id: string };
+ 
+@@ -16,6 +17,7 @@ export function parseRoute(hash: string): Route {
+     case 'assets': return { page, id: projectId, projectId: episodeId };
+     case 'storyboard':
+     case 'production': return { page, projectId, episodeId };
++    case 'renders': return { page, jobId: projectId === 'job' ? episodeId : '', episodeId: projectId === 'episode' ? episodeId : '' };
+     case 'art': return { page, section: projectId, id: episodeId };
+     case 'preview': return { page };
+     default: return { page: 'dashboard' };
+@@ -25,5 +27,7 @@ export function parseRoute(hash: string): Route {
+ export const projectHref = (projectId = '') => (projectId ? `#projects/${projectId}` : '#projects');
+ export const productionHref = (projectId = '', episodeId = '') =>
+   ['#production', projectId, projectId && episodeId].filter(Boolean).join('/');
++export const jobHref = (jobId: string) => `#renders/job/${jobId}`;
++export const episodeRendersHref = (episodeId: string) => `#renders/episode/${episodeId}`;
+ export const storyboardHref = (projectId = '', episodeId = '') =>
+   ['#storyboard', projectId, projectId && episodeId].filter(Boolean).join('/');
+diff --git a/apps/studio/src/storyboard/StoryboardPage.tsx b/apps/studio/src/storyboard/StoryboardPage.tsx
+index 4babd3d..8b6c0fb 100644
+--- a/apps/studio/src/storyboard/StoryboardPage.tsx
++++ b/apps/studio/src/storyboard/StoryboardPage.tsx
+@@ -5,7 +5,7 @@ import { useList } from '../data/useList.js';
+ import type { Episode, PackageRecord, Project } from '../production/api.js';
+ import { request } from '../production/api.js';
+ import type { PlayerSession } from '../preview/usePlayer.js';
+-import { productionHref, storyboardHref } from '../shell/routes.js';
++import { episodeRendersHref, productionHref, storyboardHref } from '../shell/routes.js';
+ import { Button, Empty, ErrorNotice, fieldClass, linkClass, Loading } from '../ui/index.js';
+ import { Canvas } from './Canvas.js';
+ import { Inspector } from './Inspector.js';
+@@ -103,7 +103,7 @@ function Editor({ projectId, record, saved }: { projectId: string; record: Packa
+         ))}
+         <span className="tabular-nums text-neutral-500">{draft.scenes.length} scenes, {(total / fps).toFixed(1)} s</span>
+         <span role="status" className={`ml-auto ${dirty ? 'text-amber-400' : 'text-neutral-500'}`}>
+-          {saving ? 'Saving…' : dirty ? 'Unsaved changes' : `Saved as version ${record.packageVersion}`}
++          {saving ? 'Saving…' : dirty ? 'Unsaved changes (not in any render)' : `Saved as version ${record.packageVersion}`}
+         </span>
+         <Button disabled={!dirty || saving} onClick={() => confirm('Discard all unsaved changes to this package?') && discard()}>Discard</Button>
+         <Button primary disabled={!dirty || saving || checked.pending || checked.errors.length > 0}
+@@ -195,7 +195,12 @@ export function StoryboardPage({ projectId, episodeId }: { projectId: string; ep
+             {options.map((p) => <option key={p.id} value={p.id}>{p.title} v{p.packageVersion}</option>)}
+           </select>
+         )}
+-        {known && <a className={`ml-auto ${linkClass}`} href={productionHref(projectId, episodeId)}>Render in Production</a>}
++        {known && (
++          <span className="ml-auto flex gap-3">
++            <a className={linkClass} href={productionHref(projectId, episodeId)}>Review and render</a>
++            <a className={linkClass} href={episodeRendersHref(episodeId)}>Renders</a>
++          </span>
++        )}
+       </header>
+       <ErrorNotice message={projects.error || episodes.error || packages.error} onRetry={() => { projects.reload(); episodes.reload(); packages.reload(); }} />
+       {!known && <Empty>Choose a project and an episode to open its storyboard.</Empty>}
+diff --git a/docs/API_CONTRACT.md b/docs/API_CONTRACT.md
+index 22b523b..b161a8d 100644
+--- a/docs/API_CONTRACT.md
++++ b/docs/API_CONTRACT.md
+@@ -42,6 +42,7 @@ Clients should branch on `code`, not `message`.
+ - Error codes: `409 EPISODE_NUMBER_TAKEN`, `409 PACKAGE_VERSION_CONFLICT`, `422 PACKAGE_INVALID` with `report: { valid, schemaVersion, validatorVersion, packageHash, errors: Issue[], warnings: Issue[], stats }`.
+ - Deletes remove the files too. They answer `409 RENDER_IN_PROGRESS` while a job is running; waiting jobs are deleted with their episode.
+ - Renders: `409 RENDER_FINISHED` on cancelling a completed, failed or cancelled job. `progress` is null unless the job is running or completed; `framesDone` counts within the current `stage` and restarts when the stage changes. `warnings` is filled when a job completes.
++- The Studio confirms that a video exists with `Range: bytes=0-0` on the output route and reads its size from `Content-Range`.
+ - Output: `409 RENDER_NOT_COMPLETED`; `404 OUTPUT_MISSING` for a job completed before 3E; `416 RANGE_NOT_SATISFIABLE`. One byte range is supported; other `Range` forms get the whole file.
+ - Job history is listed oldest first. A failed job is retried by creating a new one.
+ 
+diff --git a/docs/DECISIONS/ADR-012-render-report.md b/docs/DECISIONS/ADR-012-render-report.md
+new file mode 100644
+index 0000000..cdb804f
+--- /dev/null
++++ b/docs/DECISIONS/ADR-012-render-report.md
+@@ -0,0 +1,12 @@
++# ADR-012: Exposing the render report and verifying the snapshot
++
++Status: **Proposed. Not implemented.** Needs owner approval. No Package 1.0 change, no database migration.
++
++## Context
++The worker writes `render.json` (package hash, engine versions, profile, output details) next to each video. The API does not serve it, and nothing compares the ZIP that was rendered with the hash recorded at import.
++
++## Proposal
++1. `GET /v1/renders/:id/report` returns `render.json` of a completed job; `404 OUTPUT_MISSING` if absent.
++2. The runner passes the recorded package hash to the worker, which fails the job with `PACKAGE_HASH_MISMATCH` (not retryable) when the file differs.
++
++Recording the Series Bible version per job would need a column in `render_jobs` and is left for a separate decision.
+diff --git a/docs/LOCAL_USAGE.md b/docs/LOCAL_USAGE.md
+index a7d0926..45bc0e0 100644
+--- a/docs/LOCAL_USAGE.md
++++ b/docs/LOCAL_USAGE.md
+@@ -16,7 +16,7 @@ pnpm --filter @cas/studio dev
+ ```
+ Open the address Vite prints (usually `http://localhost:5173/`); it shows the Dashboard. The sample package preview and authoring tools are under **Sample preview** (`#preview`). The proxy expects the API on port 4000.
+ 
+-Create a project and an episode under **Projects**, choose **Open in production**, import a package ZIP, press Render, then open Video to play or download the MP4. To zip the sample: `node scripts/zip-package.mjs cas-first-horror sample.zip`.
++Create a project and an episode under **Projects**, choose **Open in production**, import a package ZIP, press Review and render, check the snapshot, press Create render job, then open Video (or **Renders**) to play or download the MP4. To zip the sample: `node scripts/zip-package.mjs cas-first-horror sample.zip`.
+ 
+ After `git pull`, run `pnpm install` and `pnpm build` again.
+ 
+diff --git a/docs/PHASE_4_PLAN.md b/docs/PHASE_4_PLAN.md
+index af32319..ecb154c 100644
+--- a/docs/PHASE_4_PLAN.md
++++ b/docs/PHASE_4_PLAN.md
+@@ -81,6 +81,12 @@ Proposed, not started. See [PHASE_4B_EXTENSION_AUDIT.md](PHASE_4B_EXTENSION_AUDI
+ - Preserve existing render API behavior; improve UI and diagnostics, not the render engine.
+ - Provide recoverable states when the local API or worker is unavailable.
+ 
++#### 4E status (2026-12-27)
++
++**Implemented, typecheck and build only** (per owner instruction): Renders screen (queue, history, outputs, details), review of the package snapshot before a job is created, cancel, new job from the same snapshot, output availability check, preview and download. No API, database or worker change. Details: [RENDER_WORKFLOW.md](RENDER_WORKFLOW.md). Possible API extension: [ADR-012](DECISIONS/ADR-012-render-report.md) (proposed, not implemented).
++
++**Not done:** unit, browser and render integration tests, manual run, screenshots, owner review.
++
+ ## Delivery rules
+ 
+ 1. Work on a feature branch, never directly on `main`.
+diff --git a/docs/RENDER_WORKFLOW.md b/docs/RENDER_WORKFLOW.md
+new file mode 100644
+index 0000000..025cadb
+--- /dev/null
++++ b/docs/RENDER_WORKFLOW.md
+@@ -0,0 +1,25 @@
++# Render workflow and snapshots (Phase 4E)
++
++Status: **implemented; typecheck and build only. Not tested, not run in a browser, not owner-accepted.**
++
++Edit episode → save a package version → **Review and render** (Production) → **Create render job** → monitor in **Renders** → preview → download.
++
++## Snapshot
++A job references one stored package record. A stored package is never changed: an edit becomes a new version (ADR-011). The worker reads only that record's `package.zip` and never the library, so a later library version, approval or Series Bible change does not alter a queued, running or finished job. Deleting an episode removes its packages, jobs and videos.
++
++## What the review and job details show
++Project (the series), episode, package id, version and SHA-256, validator version, render profile, characters with design version and library pin, asset hashes, audio references and import warnings. All from existing endpoints (`/packages/:id`, `/documents`, `/assets`).
++
++## Not recorded or not possible yet
++- The Series Bible version at render time.
++- Library pins come from `reports/library-lock.json`. It is informational: an imported ZIP can claim anything or omit it.
++- A package imported as a ZIP is not linked to the library. Composition exists only for content added in the scene editor (ADR-011, proposed).
++- Approval is not enforced at render time. The review shows where the current approval differs from the pinned version.
++- The stored ZIP is not compared with its recorded hash before rendering.
++- `render.json` (engine versions, output details) is written by the worker but not exposed by the API.
++- Per-job render settings, and retry of an existing job. "Render this snapshot again" creates a new job.
++- Errors of automatic earlier attempts: the queue keeps only the last one.
++- Worker health: the API does not report it. The Studio only warns when a queued job is not picked up for 15 seconds.
++
++## Job states
++`pending`, `queued`, `running`, `completed`, `failed`, `cancelled`, as reported by the API. Progress is frames within the current stage (`prepare`, `frames`, `audio`, `encode`, `validate`). `completed` means the worker validated the video; the Studio also checks that the file is still there before offering it.
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index c7b01bd..5df672e 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -52,7 +52,7 @@ Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md
+ - [ ] Art direction and Claude asset continuity (4B extension; proposed in ADR-009 and ADR-010)
+ - [ ] Storyboard and scene editor (4C implemented per proposed ADR-011; typecheck and build only, tests and owner review pending)
+ - [ ] Timeline and cue inspector (4D implemented; typecheck and build only, tests and owner review pending)
+-- [ ] Render queue and output management
++- [ ] Render queue and output management (4E implemented; typecheck and build only, tests and owner review pending)
+ 
+ ## Phase 5 — Optional Distribution & Production Hardening
+ - [ ] Optional multi-user authentication and access control
+-- 
+2.43.0
+
