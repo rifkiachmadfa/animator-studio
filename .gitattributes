@@ -1,0 +1,8 @@
+# Package assets are verified by byte size and SHA-256, so checkouts must not
+# rewrite line endings (Git for Windows does so by default).
+* text=auto eol=lf
+
+*.png binary
+*.webp binary
+*.wav binary
+*.woff2 binary
