@@ -62,10 +62,10 @@ describe('scene switching', () => {
 });
 
 describe('sample package cas-first-horror', () => {
-  it('loads and reports what is not drawn', async () => {
+  it('loads the three scenes without warnings', async () => {
     await start(sample);
-    expect(await run('[player.getState().totalFrames, player.getState().duration, pkg.warnings.length, player.unsupported]'))
-      .toEqual([450, 15, 0, ['captions']]);
+    expect(await run('[player.getState().totalFrames, player.getState().duration, pkg.warnings.length]'))
+      .toEqual([450, 15, 0]);
   });
 
   it('gives the same pixels after seeking across scenes in any order', async () => {

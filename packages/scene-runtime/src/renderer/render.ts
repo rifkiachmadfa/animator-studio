@@ -6,6 +6,7 @@ import { RuntimeError } from '../errors.js';
 import { evaluate } from '../evaluator/evaluate.js';
 import type { ElementState, RenderState } from '../evaluator/render-state.js';
 import type { RuntimePackage } from '../model.js';
+import { createCaptionLayer, type CaptionLayer } from './captions.js';
 import { createMedia, type Media, type ViewBox } from './media.js';
 import { cssPaint } from './paint.js';
 import { cameraMatrix, cssMatrix, elementMatrix, partTransforms } from './transforms.js';
@@ -18,8 +19,6 @@ export interface MountOptions {
 export interface SceneRenderer {
   readonly sceneId: string;
   readonly scale: number;
-  /** Content of this scene that is not drawn yet. */
-  readonly unsupported: readonly 'captions'[];
   /** Draws a state produced by evaluate() for this scene. */
   render(state: RenderState): void;
   destroy(): void;
@@ -45,8 +44,9 @@ function mismatch(what: string): RuntimeError {
 }
 
 /**
- * Mounts one scene into `host` and shows frame 0. Resolves when every image is decoded,
- * so each later render() call is complete and synchronous.
+ * Mounts one scene into `host` and shows frame 0. Resolves when every image is decoded and
+ * every caption font is loaded, so each later render() call is complete and synchronous.
+ * Fails if a caption font cannot be used or lacks a character of a caption.
  */
 export async function mountScene(
   host: HTMLElement,
@@ -62,7 +62,11 @@ export async function mountScene(
   const document = host.ownerDocument;
   const media = new Map<string, Media>();
   const images: HTMLImageElement[] = [];
-  const release = () => media.forEach((m) => URL.revokeObjectURL(m.url));
+  let captions: CaptionLayer | undefined;
+  const release = () => {
+    media.forEach((m) => URL.revokeObjectURL(m.url));
+    captions?.destroy();
+  };
 
   const div = (style: string, parent: HTMLElement, data?: Record<string, string>) => {
     const node = document.createElement('div');
@@ -151,6 +155,10 @@ export async function mountScene(
       return [plane.id, { layer, camera, elements }];
     }));
 
+    // Above every plane and below the fade (spec section 8). Outside the camera: screen space.
+    const captionLayer = await createCaptionLayer(canvas, pkg.assets, scene.data.captions, stage);
+    captions = captionLayer;
+
     const fade = div(`${BOX}width:${stage.width}px;height:${stage.height}px;background-color:#000;`, canvas, { fade: '' });
 
     const drawElement = (element: ElementState, nodes: ElementNodes) => {
@@ -193,6 +201,7 @@ export async function mountScene(
           drawElement(element, target);
         }
       }
+      captionLayer.show(state.captions);
       fade.style.opacity = String(state.fadeAlpha);
     };
 
@@ -205,7 +214,6 @@ export async function mountScene(
     return Object.freeze({
       sceneId,
       scale,
-      unsupported: Object.freeze(scene.data.captions.length > 0 ? (['captions'] as const) : []),
       render,
       destroy() {
         if (destroyed) return;

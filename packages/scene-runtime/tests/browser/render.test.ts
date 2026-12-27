@@ -85,7 +85,7 @@ describe('stage and layers', () => {
   });
 });
 
-describe('raster and captions', () => {
+describe('raster', () => {
   it('stretches a PNG image to the element box', async () => {
     const spec = character();
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR4XmNk+M/AwMDABCIYGAAMHgEDvep2xQAAAABJRU5ErkJggg==', 'base64');
@@ -100,15 +100,6 @@ describe('raster and captions', () => {
     spec['props/pix.png'] = png.toString('base64');
     await mount(page, spec);
     for (const p of await pixels(page, [[30, 40], [170, 60]])) near(p, GREEN);
-  });
-
-  it('reports captions as not drawn', async () => {
-    await mount(page, character({}, (d) => {
-      d.media['fonts/a.woff2'] = 'not a real font';
-      d.assetIndex.assets.push({ id: 'font-a', type: 'font', path: 'fonts/a.woff2', bytes: 0, sha256: '' });
-      d.scenes[0].captions = [{ id: 'c', startFrame: 0, durationFrames: 10, text: 'Halo', fontAssetId: 'font-a', fontSize: 20, color: '#FFFFFF', y: 300 }];
-    }));
-    expect(await page.evaluate(() => (window as any).renderer.unsupported)).toEqual(['captions']);
   });
 });
 

@@ -165,6 +165,31 @@ describe('playback over the whole package', () => {
   });
 });
 
+describe('captions', () => {
+  it('shows each caption on exactly its global frames, and it reaches the picture', async () => {
+    const shown = await page.evaluate(() => {
+      const { player } = window as any;
+      const frames: Record<string, number[]> = {};
+      for (let frame = 0; frame < 450; frame++) {
+        player.seek(frame);
+        const visible = Array.from(document.querySelectorAll('[data-caption]')).filter((n) => n.getClientRects().length > 0);
+        for (const node of visible) (frames[node.getAttribute('data-caption')!] ??= []).push(frame);
+      }
+      player.stop();
+      return Object.entries(frames).map(([id, list]) => [id, list[0], list.at(-1), list.length]);
+    });
+    // Scene start (0, 150, 300) plus startFrame, for durationFrames.
+    expect(shown).toEqual([['cap-1', 20, 144, 125], ['cap-2', 195, 294, 100], ['cap-3', 308, 373, 66], ['cap-4', 394, 445, 52]]);
+    for (const frame of [60, 230, 340, 420]) {
+      await seek(page, frame);
+      const drawn = await hash(page);
+      const style = await page.addStyleTag({ content: '#host [data-caption]{display:none!important}' });
+      expect(await hash(page), `frame ${frame}`).not.toBe(drawn);
+      await style.evaluate((n) => (n as Element).remove());
+    }
+  });
+});
+
 describe('cues', () => {
   it('every cue of every scene changes at least one picture', async () => {
     const target = await browser.page();

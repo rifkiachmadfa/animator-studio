@@ -34,14 +34,12 @@ export function PreviewPage({ loadFiles }: { loadFiles: LoadFiles }) {
   const ready = session.status === 'ready' ? session : undefined;
   // Until the manifest is read, assume the portrait format.
   const stage = ready?.pkg.manifest.stage ?? { width: 1080, height: 1920 };
-  const missing = ready?.player.unsupported ?? [];
   const notice = ready && soundNotice(ready.audio, ready.state.status === 'playing');
 
   return (
     <main className="mx-auto flex h-full min-h-[560px] max-w-3xl flex-col gap-3 bg-neutral-950 p-4 text-neutral-100">
       <header>
         <h1 className="text-lg font-semibold">{ready?.pkg.manifest.title ?? 'CAS Studio Preview'}</h1>
-        {missing.length > 0 && <p className="text-sm text-amber-400">Not in this preview yet: {missing.join(', ')}.</p>}
         {notice && <p role="status" className="text-sm text-amber-400">{notice}</p>}
       </header>
       {session.status === 'loading' && <p role="status" className="text-sm text-neutral-400">Loading package…</p>}

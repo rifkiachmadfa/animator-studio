@@ -1,6 +1,6 @@
 {
   "name": "@cas/scene-runtime",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -17,7 +17,8 @@
   },
   "dependencies": {
     "@cas/audio": "workspace:*",
-    "@cas/contracts": "workspace:*"
+    "@cas/contracts": "workspace:*",
+    "brotli": "2.2.0"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

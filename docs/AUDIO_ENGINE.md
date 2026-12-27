@@ -68,6 +68,14 @@ Manual listening check (owner), with `pnpm --filter @cas/studio dev`:
 - **Tests:** golden images, seek determinism, integration over the sample.
 - **Docs:** changelog and new engine version (sample pictures change), TEST_PLAN.
 
+**Status:** implemented, awaiting owner approval. Choices made while implementing:
+- Captions are SVG text, which gives the outline round joins.
+- The runtime reads `cmap`, `head` and `hhea` from the WOFF2 itself; `scene-runtime` depends on `brotli` 2.2.0 for decompression.
+- The baseline uses `hhea` metrics on every platform.
+- The glyph check runs when a scene is mounted, for all its captions, without Unicode normalization.
+- `unsupported` was removed from `SceneRenderer` and `Player`.
+- Golden images exist for Linux x64 only, until the Phase 3 render image is pinned.
+
 ### A4: Voice-over ingestion and timing
 - **Scope:** CLI, `packages/authoring`, project schema, ADR-005 duration rules, silence analysis (reporting only).
 - **Accept:** TEST_PLAN E4-E8, P3 and F1 pass; longer voice-over holds the last frame; shorter leaves `D_base`; global cues rebased; output passes the validator; two builds are equal; `base/` untouched.

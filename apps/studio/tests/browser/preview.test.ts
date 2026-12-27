@@ -43,10 +43,9 @@ async function open(at = url) {
 }
 
 describe('preview of the sample package', () => {
-  it('shows the package, its facts and what is not output, with one player', async () => {
+  it('shows the package and its facts, with one player', async () => {
     await open();
     expect(await page.getByRole('heading').innerText()).toBe('Kamar 307');
-    expect(await page.getByText('Not in this preview yet').innerText()).toContain('captions.');
     expect(await text('sound')).toBe('on');
     expect([await text('frame'), await text('scene-frame'), await text('fps'), await text('duration'), await text('status')])
       .toEqual(['0 / 449', '0 / 149', '30', '450 frames, 15.00 s', 'stopped']);
@@ -82,6 +81,25 @@ describe('preview of the sample package', () => {
     expect((await stage()).equals(first)).toBe(true);
     await slider().press('ArrowRight');
     expect(await frame()).toBe(346);
+  });
+
+  it('shows the caption of the shown frame while scrubbing, playing, pausing and changing scene', async () => {
+    await open();
+    const captions = () => page.locator('[data-caption]').evaluateAll((nodes) =>
+      nodes.filter((n) => n.getClientRects().length > 0).map((n) => n.getAttribute('data-caption')));
+    for (const [at, expected] of [[19, []], [20, ['cap-1']], [144, ['cap-1']], [145, []], [230, ['cap-2']], [340, ['cap-3']], [420, ['cap-4']]] as const) {
+      await slider().fill(String(at));
+      expect(await captions(), `frame ${at}`).toEqual([...expected]);
+    }
+    // A scene change shows that scene's first frame, which has no caption.
+    await page.getByLabel('Scene', { exact: true }).selectOption('scene-001');
+    expect(await captions()).toEqual([]);
+    await slider().fill('15');
+    await button('Play').click();
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid="frame"]')!.textContent!.split(' / ')[0]) >= 25);
+    await button('Pause').click();
+    expect(await captions()).toEqual(['cap-1']);
+    expect(errors).toEqual([]);
   });
 
   it('switches scenes with the selector and follows playback across a cut', async () => {
@@ -169,6 +187,7 @@ describe('dev server', () => {
       await open(dev.resolvedUrls!.local[0]!);
       await slider().fill('200');
       expect(await visibleScenes()).toEqual(['scene-002']);
+      expect(await page.locator('[data-caption="cap-2"]').evaluate((n) => n.getClientRects().length)).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await dev.close();

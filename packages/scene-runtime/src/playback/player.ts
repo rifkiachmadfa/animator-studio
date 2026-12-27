@@ -16,8 +16,6 @@ export interface PlayerOptions extends MountOptions {
 }
 
 export interface Player extends PlaybackController {
-  /** Content in the package that is not drawn yet. */
-  readonly unsupported: readonly 'captions'[];
   readonly audio: {
     getState(): AudioState;
     subscribe(listener: (state: AudioState) => void): () => void;
@@ -82,7 +80,6 @@ export async function createPlayer(host: HTMLElement, pkg: RuntimePackage, optio
 
     return Object.freeze({
       ...controller,
-      unsupported: Object.freeze([...new Set(views.flatMap((v) => v.renderer.unsupported))]),
       audio: Object.freeze({ getState: sound.getState, subscribe: sound.subscribe }),
       destroy() {
         controller.destroy();

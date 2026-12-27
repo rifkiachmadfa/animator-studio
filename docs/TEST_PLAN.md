@@ -124,6 +124,22 @@ S cases use a fake audio device (`packages/scene-runtime/tests/audio-transport.t
 
 The Studio browser test counts sounding sources in Chromium through every control and checks a browser without Web Audio.
 
+## Caption cases (A3)
+Automated in `packages/scene-runtime/tests/browser/captions.test.ts` unless stated.
+
+| ID | Case | Expected |
+|---|---|---|
+| T1 | Frames before, at the start, at the end and after the interval | shown on `[startFrame, startFrame + durationFrames)` only |
+| T2 | 8 to 512 px; 1 to 6 lines; empty line; line wider than the stage; output scale 2 | line boxes from `y`, `1.25 * fontSize` apart, centered; no wrapping |
+| T3 | Outline; alpha | `fontSize / 12` outside, behind every fill; alpha applies to the group |
+| T4 | Blurred and blended planes; two captions; camera zoom and pan; both fades | above planes, list order, unmoved, under the fade |
+| T5 | Font not listed, absent, broken or truncated | load error, nothing mounted, no font left |
+| T6 | Missing glyph, also in a later scene | `GLYPH_MISSING` with the code point |
+| T7 | Play, pause, repeated seek, fresh mount, scene change, no captions | same pixels; nothing left over |
+| T8 | Sample package, all 450 frames (`integration.test.ts`) | each caption on exactly its global frames |
+
+WOFF2 and `cmap` reading is tested in `tests/fonts.test.ts`.
+
 ## Visual regression cases
 
 | ID | Subject | Check |
@@ -133,7 +149,7 @@ The Studio browser test counts sounding sources in Chromium through every contro
 | V3 | Linear gradient, non-square and rotated box | point samples against formula |
 | V4 | Elliptical radial gradient with alpha | premultiplied, ±2 of 255 |
 | V5 | Blur 0, 1, 10, 64, including stage edges | golden; edge profile within ±4 of Gaussian |
-| V6 | Font: Latin, diacritics, multi-line, outline; missing glyph | golden; render error |
+| V6 | Font: Latin, diacritics, multi-line, outline; missing glyph | golden (`tests/golden/linux-x64/`, `golden.test.ts`); render error |
 | V7 | Three blend modes with alpha, opacity and blur | formula ±2 |
 | V8 | Camera: parallax 0, 0.5, 1, 2; zoom 0.25, 1, 4 | marker position ±0.5 px |
 | V9 | Character opacity with overlapping joints | no see-through |

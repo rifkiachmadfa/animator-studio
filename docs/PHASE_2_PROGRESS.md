@@ -1,8 +1,8 @@
 # Phase 2 Progress
 
 - Last completed subphase: **2F — Integration & Stabilization**
-- Audio track (`AUDIO_ENGINE.md`): A2 audio preview implemented, awaiting approval. Next is A3, caption drawing.
-- Sample package `cas-first-horror/` loads with no warnings and plays in the Studio preview. Audio plays since A2; captions are not drawn yet.
+- Audio track (`AUDIO_ENGINE.md`): A3 caption drawing implemented, awaiting approval. Next is A4, voice-over ingestion and timing.
+- Sample package `cas-first-horror/` loads with no warnings and plays in the Studio preview. Audio plays since A2; captions are drawn since A3.
 
 ## Phase 1 status (incomplete)
 At the start of 2A (commit `dfc9e27`) the repository had the specification only. 2A added the part of Phase 1 it depends on.
@@ -41,9 +41,6 @@ At the start of 2A (commit `dfc9e27`) the repository had the specification only.
 - `createPlayer(host, pkg, { scale?, clock? })`: one renderer per scene, one visible, synchronous scene switching.
 - New error code: `PLAYER_DESTROYED`. Part and element images decode synchronously.
 - Choices not fixed by the spec: stop returns to global frame 0; the last frame pauses and play then starts over; seek while not playing leaves the status `paused`; no looping.
-
-## Not yet built
-Captions and audio playback.
 
 ## 2E delivered
 - `@cas/studio` (React, Vite, Tailwind): preview page with stage, play/pause, stop, frame scrubber, scene selector, frame, time, FPS and duration.

@@ -30,6 +30,12 @@ A validator may become stricter to close a vulnerability without changing `schem
 ## Stored packages and rendering
 Imported packages are immutable. Each render records package hash, `schemaVersion`, `validatorVersion`, engine version and render profile. A runtime change that alters frames for an unchanged package requires a new engine version and a changelog note.
 
+## Engine changelog
+No render image exists yet, so there is no image digest to use as `engineVersion`. Until Phase 3 the `@cas/scene-runtime` package version marks changes to the pictures.
+
+### scene-runtime 0.2.0 (phase A3)
+Captions are drawn. **Frames change** for every package with captions, including the sample. Frames without a visible caption are not intended to change. A package whose caption font is unusable or lacks a character now fails to mount (`ASSET_INVALID`, `GLYPH_MISSING`); before, it was shown without captions. No schema or validator change.
+
 ## Validator changelog
 `validatorVersion` is exported as `VALIDATOR_VERSION` by `@cas/contracts`. Builds before it had no version number.
 

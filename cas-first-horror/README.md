@@ -2,7 +2,7 @@
 
 A CAS Production Package 1.0: 3 scenes, 450 frames (15 s), 30 FPS, 1080x1920, language `id`.
 
-This package loads in the scene runtime without warnings and plays in the Studio preview. Captions and audio are not output yet. It has **not** been rendered to video: the render service (Phase 3) does not exist yet, and ZIP, SVG and media checks are still missing.
+This package loads in the scene runtime without warnings and plays in the Studio preview. Audio and captions are part of the preview. It has **not** been rendered to video: the render service (Phase 3) does not exist yet, and ZIP, SVG and media checks are still missing.
 
 ## Story
 
