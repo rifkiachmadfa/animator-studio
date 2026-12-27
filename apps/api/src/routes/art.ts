@@ -4,7 +4,7 @@ import type { ContextPack } from '../art/context.js';
 import { ASSET_KINDS, DOCUMENT_KINDS, PURPOSES, SUBJECT_TYPES, type ArtContent, type Design, type DocumentKind, type SubjectType } from '../art/design.js';
 import type { Decision, Proposals } from '../art/proposals.js';
 import { ApiError } from '../errors.js';
-import { object } from './schemas.js';
+import { object, pageQuery } from './schemas.js';
 
 const MEDIA_TYPES: Record<string, string> = { svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', wav: 'audio/wav', woff2: 'font/woff2' };
 const MAX_PROPOSAL = 100 * 1024 * 1024;
@@ -49,7 +49,7 @@ export function registerArt(app: FastifyInstance, { design, context, proposals }
     async (r) => design.saveDocument(r.params.kind, r.query.subject ?? '', r.body.baseVersion, r.body.content));
 
   app.get<{ Querystring: { subjectType: SubjectType; subjectId?: string } }>('/v1/art/references',
-    { schema: { querystring: object({ subjectType: { enum: SUBJECT_TYPES }, subjectId: id }, ['subjectType']) } },
+    { schema: { querystring: object({ ...pageQuery.properties, subjectType: { enum: SUBJECT_TYPES }, subjectId: id }, ['subjectType']) } },
     async (r) => ({ items: design.listReferences(r.query.subjectType, r.query.subjectId ?? ''), nextCursor: null }));
   app.post<{ Body: Parameters<Design['addReference']>[0] }>('/v1/art/references',
     { schema: { body: object({ subjectType: { enum: SUBJECT_TYPES }, subjectId: id, subjectVersion: version, sha256, purpose: { enum: PURPOSES }, note: text }) } },
@@ -83,7 +83,8 @@ export function registerArt(app: FastifyInstance, { design, context, proposals }
         return reply.code(created ? 201 : 200).send(await proposals.detail(proposalId));
       });
   });
-  app.get<{ Querystring: { projectId: string } }>('/v1/art/proposals', { schema: { querystring: object({ projectId: id }) } },
+  app.get<{ Querystring: { projectId: string } }>('/v1/art/proposals',
+    { schema: { querystring: object({ ...pageQuery.properties, projectId: id }, ['projectId']) } },
     async (r) => ({ items: proposals.list(r.query.projectId), nextCursor: null }));
   app.get<{ Params: Id }>('/v1/art/proposals/:id', { schema: { params: object({ id }) } },
     async (r) => proposals.detail(r.params.id));
