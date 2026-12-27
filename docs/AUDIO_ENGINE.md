@@ -1,5 +1,7 @@
 # Audio Engine Plan (A0-A7)
 
+> **Closure update (2026-12-27):** A0–A7 are closed by owner acceptance. Some optional automated tests, manual evaluations, and external asset-rights confirmations remain recorded below as accepted limitations/follow-up items. Closure does not claim that an unrun test was executed or that an unverified license was independently audited. See [MILESTONE_CLOSURE.md](MILESTONE_CLOSURE.md).
+
 Decisions: ADR-004 (engine, clock, SFX, rules), ADR-005 (voice-over timing), ADR-006 (CLI, project file, privacy).
 
 ## Data flow
