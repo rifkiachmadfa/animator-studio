@@ -13,3 +13,6 @@ All scene timing is expressed in integer frames or rational frame-based timestam
 
 ## Output checks
 Check output dimensions, frame rate, duration, audio presence when expected, codec/container, file size and successful full decode. Preserve a render manifest with package hash, engine version, profile and warnings.
+
+## Implementation (3D, 3E)
+`apps/render-worker`: check FFmpeg, load the package, capture PNG frames, write the `@cas/audio` mix, encode, validate (full decode, `ffprobe`, decoded sample count), rename to `video.mp4`, write `render.json`, remove frames and PCM. A failed or cancelled attempt leaves nothing: its temporary folder is removed.

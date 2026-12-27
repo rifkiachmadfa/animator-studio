@@ -1,6 +1,6 @@
 # Phase 3 Plan — Local Production Backend and Render Engine
 
-Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C implemented without new automated tests (owner request). 3D (frame capture) implemented without new automated tests. 3E–3F are design only.**
+Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C implemented without new automated tests (owner request). 3D (frame capture) implemented without new automated tests. 3E (video and audio output) implemented and not tested (owner request). 3F is design only.**
 
 ## Audit summary (base commit `0b8c43c`)
 
@@ -57,7 +57,9 @@ Code: `apps/api/src/render/`. No worker ships yet, so jobs stay `queued`. Concur
 - Reuse the flags of the Phase 2 harness (`--force-color-profile=srgb --disable-gpu --disable-partial-raster`): partial raster made pixels depend on seek history.
 - Determinism test: same frames in order, shuffled and in a fresh browser.
 
-## 3E — Encode and mux
+## 3E — Encode and mux (implemented, not tested)
+Differences from the design: the PNG sequence is kept on disk until the video is valid, because streaming capture into the encoder has not been measured; the files are fed to FFmpeg through stdin, so a killed worker does not leave an encoder running for long. PCM is passed as f32le. **Not done:** any test or trial render, the audio duration tolerance measurement, cancellation during encode, Windows verification.
+
 - Audio: `buildTimeline` and `createMixer` in Node write the finished PCM; FFmpeg only encodes it. Record clipped samples.
 - Video: PNG frames to `libx264`, `yuv420p`, BT.709 matrix and tags, CRF from the render profile; AAC at the profile bitrate, 48 kHz stereo.
 - Disk: stream frames into FFmpeg instead of keeping a PNG sequence, if measurement confirms this is as reliable.

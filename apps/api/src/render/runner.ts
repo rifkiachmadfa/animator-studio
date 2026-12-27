@@ -52,7 +52,7 @@ export function startRunner(options: RunnerOptions) {
         // Left behind if CAS died between the move and the status update.
         remove(target);
         renameSync(outputDir, target);
-        queue.complete(jobId, token);
+        queue.complete(jobId, token, result.warnings);
         logger.info({ jobId }, 'render completed');
         return;
       }

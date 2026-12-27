@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@cas/api": "workspace:*",
+    "@cas/audio": "workspace:*",
+    "@cas/contracts": "workspace:*",
     "@cas/scene-runtime": "workspace:*",
     "esbuild": "0.25.12",
     "playwright": "1.63.0"

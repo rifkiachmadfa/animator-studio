@@ -100,6 +100,13 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX render_jobs_episode ON render_jobs (episode_id);
     `,
   },
+  {
+    version: 4,
+    name: 'render_job_warnings',
+    sql: `
+      ALTER TABLE render_jobs ADD COLUMN warnings TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
 ];
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');

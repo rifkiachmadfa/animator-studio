@@ -1,6 +1,6 @@
 # CAS API
 
-Local backend for one owner on one computer (ADR-007). Phase 3A to 3C: foundation, projects, episodes, package import and the render queue. The render worker is in `apps/render-worker` (frames only until 3E). Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
+Local backend for one owner on one computer (ADR-007). Phase 3A to 3E: foundation, projects, episodes, package import, the render queue and video output. The render worker is in `apps/render-worker`. Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
 
 ## Run
 Needs Node.js 22.13 or newer and pnpm 10. From the repository root:
@@ -23,6 +23,8 @@ Optional. Set environment variables, or copy `.env.example` to `.env` in the rep
 | `CAS_API_PORT` | `4000` | |
 | `CAS_DATA_DIR` | Windows `%LOCALAPPDATA%\CAS`; Linux `$XDG_DATA_HOME/cas` or `~/.local/share/cas` | absolute, outside the repository, on a local disk (no `\\server\share` paths) |
 | `CAS_LOG_LEVEL` | `info` | `fatal` … `trace`, `silent` |
+| `CAS_FFMPEG_PATH` | `ffmpeg` on `PATH` | used by the render worker |
+| `CAS_FFPROBE_PATH` | `ffprobe` on `PATH` | used by the render worker |
 
 ## Data directory
 ```text

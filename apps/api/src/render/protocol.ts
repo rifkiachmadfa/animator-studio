@@ -12,6 +12,6 @@ export type RenderStage = 'prepare' | 'frames' | 'audio' | 'encode' | 'validate'
 export type FromWorker =
   | { type: 'heartbeat' }
   | { type: 'progress'; stage: RenderStage; frame: number }
-  | { type: 'done' }
+  | { type: 'done'; warnings: string[] }
   /** `retryable` is only for infrastructure failures; invalid input must not retry. */
   | { type: 'failed'; code: string; message: string; retryable: boolean };

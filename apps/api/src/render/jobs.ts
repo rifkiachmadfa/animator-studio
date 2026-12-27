@@ -16,7 +16,7 @@ export type RenderStatus = 'pending' | 'queued' | 'running' | 'completed' | 'fai
 export interface RenderJob {
   id: string; episodeId: string; packageRecordId: string; status: RenderStatus;
   stage: RenderStage; framesDone: number; totalFrames: number; attempt: number; maxAttempts: number; cancelRequested: boolean;
-  errorCode: string | null; errorMessage: string | null;
+  errorCode: string | null; errorMessage: string | null; warnings: string[];
   createdAt: string; updatedAt: string; startedAt: string | null; finishedAt: string | null;
 }
 
@@ -28,11 +28,11 @@ export interface Attempt {
 const MAX_ATTEMPTS = 2;
 const JOB = `id, episode_id AS episodeId, package_record_id AS packageRecordId, status, stage, frames_done AS framesDone,
   total_frames AS totalFrames, attempt, max_attempts AS maxAttempts, cancel_requested AS cancelRequested,
-  error_code AS errorCode, error_message AS errorMessage, created_at AS createdAt, updated_at AS updatedAt,
+  error_code AS errorCode, error_message AS errorMessage, warnings, created_at AS createdAt, updated_at AS updatedAt,
   started_at AS startedAt, finished_at AS finishedAt`;
 
-type Row = Omit<RenderJob, 'cancelRequested'> & { cancelRequested: number };
-const toJob = (row: Row): RenderJob => ({ ...row, cancelRequested: row.cancelRequested === 1 });
+type Row = Omit<RenderJob, 'cancelRequested' | 'warnings'> & { cancelRequested: number; warnings: string };
+const toJob = (row: Row): RenderJob => ({ ...row, cancelRequested: row.cancelRequested === 1, warnings: JSON.parse(row.warnings) as string[] });
 const now = () => new Date().toISOString();
 
 export type RenderQueue = ReturnType<typeof createRenderQueue>;
@@ -80,6 +80,16 @@ export function createRenderQueue(db: Db, layout: DataLayout) {
   return {
     get,
     endAttempt,
+
+    /** The video of a completed job. */
+    outputFile(id: string): string {
+      const job = get(id);
+      if (job.status !== 'completed') throw new ApiError(409, 'RENDER_NOT_COMPLETED', `The render job is ${job.status}`);
+      const file = join(paths(id).rendersDir, id, 'video.mp4');
+      // Jobs completed before 3E hold frames only.
+      if (!existsSync(file)) throw new ApiError(404, 'OUTPUT_MISSING', 'This render has no video. Create a new render job.');
+      return file;
+    },
 
     create(packageRecordId: string): RenderJob {
       const source = db.prepare('SELECT episode_id AS episodeId, total_frames AS totalFrames FROM packages WHERE id = ?')
@@ -131,12 +141,14 @@ export function createRenderQueue(db: Db, layout: DataLayout) {
       return row ? { jobId: row.id, token, totalFrames: row.totalFrames, ...paths(row.id) } : null;
     },
 
-    /** Records a sign of life and, if given, progress. */
+    /** Records a sign of life and, if given, progress. Frames are counted per stage. */
     beat(id: string, token: string, progress?: { stage: RenderStage; frame: number }): void {
       const at = now();
       db.prepare(`UPDATE render_jobs SET heartbeat_at = ?, stage = coalesce(?, stage),
-        frames_done = max(frames_done, min(total_frames, coalesce(?, frames_done))), updated_at = ?
-        WHERE id = ? AND worker_token = ? AND status = 'running'`).run(at, progress?.stage ?? null, progress?.frame ?? null, at, id, token);
+        frames_done = CASE WHEN coalesce(?, stage) = stage THEN max(frames_done, min(total_frames, coalesce(?, frames_done)))
+          ELSE min(total_frames, coalesce(?, 0)) END, updated_at = ?
+        WHERE id = ? AND worker_token = ? AND status = 'running'`)
+        .run(at, progress?.stage ?? null, progress?.stage ?? null, progress?.frame ?? null, progress?.frame ?? null, at, id, token);
     },
 
     /** False when the attempt must stop: cancelled, or no longer this worker's job. */
@@ -145,10 +157,10 @@ export function createRenderQueue(db: Db, layout: DataLayout) {
         .get(id, token) !== undefined;
     },
 
-    complete(id: string, token: string): void {
+    complete(id: string, token: string, warnings: readonly string[] = []): void {
       const at = now();
-      db.prepare(`UPDATE render_jobs SET status = 'completed', frames_done = total_frames, worker_token = NULL, heartbeat_at = NULL,
-        updated_at = ?, finished_at = ? WHERE id = ? AND worker_token = ? AND status = 'running'`).run(at, at, id, token);
+      db.prepare(`UPDATE render_jobs SET status = 'completed', frames_done = total_frames, warnings = ?, worker_token = NULL, heartbeat_at = NULL,
+        updated_at = ?, finished_at = ? WHERE id = ? AND worker_token = ? AND status = 'running'`).run(JSON.stringify(warnings), at, at, id, token);
     },
 
     /** A clean shutdown gives the attempt back, so restarting CAS does not use up retries. */
