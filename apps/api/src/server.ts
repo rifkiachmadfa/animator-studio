@@ -36,7 +36,7 @@ export async function startServer(config: Config, { workerPath }: ServerOptions 
     const url = await app.listen({ host: config.host, port: config.port });
     logger.info({ url, dataDir: storage.layout.root, schemaVersion: storage.migration.version, migrationsApplied: storage.migration.applied }, 'CAS API ready');
     const runner = workerPath ? startRunner({ queue, layout: storage.layout, logger, workerPath }) : undefined;
-    if (!runner) logger.warn('no render worker is installed yet; render jobs stay queued');
+    if (!runner) logger.warn('the render worker is not built; render jobs stay queued');
 
     let closing: Promise<void> | undefined;
     const close = async () => {

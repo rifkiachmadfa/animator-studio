@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { startServer } from './server.js';
 
@@ -13,7 +15,9 @@ const fail = (error: unknown) => {
 };
 
 async function main(): Promise<void> {
-  const server = await startServer(loadConfig());
+  // Found next to the API, not imported: the worker depends on this package.
+  const workerPath = fileURLToPath(new URL('../../render-worker/dist/main.js', import.meta.url));
+  const server = await startServer(loadConfig(), existsSync(workerPath) ? { workerPath } : {});
 
   let stopping = false;
   const stop = (reason: string, code: number) => {

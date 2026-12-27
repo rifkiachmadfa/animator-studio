@@ -58,6 +58,28 @@ importers:
         specifier: 3.2.7
         version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)
 
+  apps/render-worker:
+    dependencies:
+      '@cas/api':
+        specifier: workspace:*
+        version: link:../api
+      '@cas/scene-runtime':
+        specifier: workspace:*
+        version: link:../../packages/scene-runtime
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
+      playwright:
+        specifier: 1.63.0
+        version: 1.63.0
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.8
+        version: 22.20.8
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   apps/studio:
     dependencies:
       '@cas/audio':

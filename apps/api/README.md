@@ -1,6 +1,6 @@
 # CAS API
 
-Local backend for one owner on one computer (ADR-007). Phase 3A to 3C: foundation, projects, episodes, package import and the render queue (no render worker yet, so jobs stay queued). Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
+Local backend for one owner on one computer (ADR-007). Phase 3A to 3C: foundation, projects, episodes, package import and the render queue. The render worker is in `apps/render-worker` (frames only until 3E). Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
 
 ## Run
 Needs Node.js 22.13 or newer and pnpm 10. From the repository root:

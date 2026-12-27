@@ -1,6 +1,6 @@
 # Phase 3 Plan — Local Production Backend and Render Engine
 
-Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C implemented without new automated tests (owner request). 3D–3F are design only.**
+Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C implemented without new automated tests (owner request). 3D (frame capture) implemented without new automated tests. 3E–3F are design only.**
 
 ## Audit summary (base commit `0b8c43c`)
 
@@ -47,7 +47,9 @@ Code: `apps/api/src/render/`. No worker ships yet, so jobs stay `queued`. Concur
 - Recovery at startup: `running` jobs go back to `queued` if attempts remain (default 2), else `failed`; partial output is removed. A worker exits when its parent's IPC channel closes. A missed heartbeat while the API runs kills the child and applies the same rule.
 - Only infrastructure failures retry. Invalid input fails at once.
 
-## 3D — Render worker
+## 3D — Render worker (implemented)
+`completed` currently means all PNG frames were written; there is no MP4 until 3E. One scene is mounted at a time. The API finds the built worker next to itself; the worker imports the API's ZIP reader. **Not done: automated determinism test**, Windows verification.
+
 - `apps/render-worker`, forked by the API, talking over IPC. Only the parent writes the database.
 - Playwright stays pinned at 1.63.0, the version the Phase 2 tests use.
 - Bundle the existing runtime with esbuild; serve it and the package from intercepted requests; abort every other request. No package script is run.

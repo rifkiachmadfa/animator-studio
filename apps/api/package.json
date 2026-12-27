@@ -3,6 +3,16 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./zip": {
+      "types": "./dist/package/zip.d.ts",
+      "default": "./dist/package/zip.js"
+    },
+    "./protocol": {
+      "types": "./dist/render/protocol.d.ts",
+      "default": "./dist/render/protocol.js"
+    }
+  },
   "engines": {
     "node": ">=22.13"
   },

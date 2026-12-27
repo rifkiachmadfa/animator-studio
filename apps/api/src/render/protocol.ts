@@ -1,5 +1,5 @@
 /**
- * Messages between the API and a render worker over Node IPC (the worker arrives in 3D).
+ * Messages between the API and a render worker over Node IPC (apps/render-worker).
  * Only the API writes the database. A worker must exit when the IPC channel closes, must
  * leave SIGINT to the API, and must send a message at least every few seconds.
  */
