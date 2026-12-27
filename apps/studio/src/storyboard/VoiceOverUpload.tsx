@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { request } from '../production/api.js';
 import { Button, ErrorNotice, fieldClass } from '../ui/index.js';
 import { toVoiceWav } from '../voiceover/convert.js';
-import { setVoiceOver, type Draft } from './model.js';
+import { addVoiceOver, type Draft } from './model.js';
 import { rememberLibraryBytes } from './useDraft.js';
 
 interface Props {
@@ -42,7 +42,7 @@ export function VoiceOverUpload({ sceneId, fps, assets, change }: Props) {
       const id = assetIdFor(assets, `vo-${saved.sha256.slice(0, 12)}`, saved.sha256);
       const { sha256, type, extension, bytes: size, license: terms } = saved;
       const sound = { id, file: { sha256, type, extension, bytes: size, license: terms } };
-      change((draft) => setVoiceOver(draft, sceneId, sound, frames, Math.round(start * fps)));
+      change((draft) => addVoiceOver(draft, sceneId, sound, frames, Math.round(start * fps)));
       setDone(`Added to ${sceneId}. Choose Save new version before rendering.`);
     } catch (e) {
       setError((e as Error).message);
@@ -54,7 +54,7 @@ export function VoiceOverUpload({ sceneId, fps, assets, change }: Props) {
   return (
     <section className="space-y-2 text-sm" aria-label="Voice-over">
       <h3 className="font-medium">Voice-over</h3>
-      <p className="text-xs text-neutral-500">MP3, or 48 kHz PCM WAV. Replaces the voice-over of this scene; a short scene gets longer.</p>
+      <p className="text-xs text-neutral-500">MP3, or 48 kHz PCM WAV. Adds another voice-over clip; existing clips stay in place. A short scene gets longer to fit.</p>
       <label className="block">Recording
         <input type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" className={`${fieldClass} w-full`}
           onChange={(e) => { setFile(e.target.files?.[0]); setDone(''); setError(''); }} />
@@ -68,7 +68,7 @@ export function VoiceOverUpload({ sceneId, fps, assets, change }: Props) {
           onChange={(e) => setLicense(e.target.value)} />
       </label>
       <Button primary disabled={!file || !license.trim() || busy} onClick={() => void add()}>
-        {busy ? 'Adding…' : 'Add voice-over'}
+        {busy ? 'Adding…' : 'Add voice-over clip'}
       </Button>
       {done && <p role="status" className="text-accent">{done}</p>}
       <ErrorNotice message={error} />

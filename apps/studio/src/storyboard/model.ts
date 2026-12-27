@@ -215,11 +215,11 @@ export function sameAsLibrary(
 }
 
 /**
- * Puts a recording on a scene as its voice-over (ADR-013). An earlier voice-over of that
- * scene is replaced. A scene that is too short gets longer; it is never shortened.
+ * Adds a recording as another voice-over clip on a scene (ADR-013). Existing narration
+ * clips are preserved. A scene that is too short gets longer; it is never shortened.
  * Looping sounds that lasted to the end of the scene or episode keep doing so.
  */
-export function setVoiceOver(draft: Draft, sceneId: string, sound: SoundAddition, frames: number, startFrame: number): Draft {
+export function addVoiceOver(draft: Draft, sceneId: string, sound: SoundAddition, frames: number, startFrame: number): Draft {
   const scene = draft.scenes.find((s) => s.data.id === sceneId)?.data;
   if (!scene) return draft;
   const before = scene.durationFrames;
@@ -235,7 +235,7 @@ export function setVoiceOver(draft: Draft, sceneId: string, sound: SoundAddition
   const next = updateScene(draft, sceneId, (s) => ({
     ...s,
     durationFrames,
-    audio: [...s.audio.filter((a) => a.bus !== 'narration').map((a) => stretch(a, before, durationFrames - before)), cue],
+    audio: [...s.audio.map((a) => stretch(a, before, durationFrames - before)), cue],
   }));
   return {
     ...next,

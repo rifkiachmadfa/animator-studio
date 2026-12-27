@@ -28,7 +28,7 @@ A character element stays in its scene and keeps its `characterId`; cues never c
 ## Controls
 Click or drag the ruler to seek. Drag a block to move it; drag its edges to resize. With a block focused: `Delete` removes, `Ctrl/Cmd+D` duplicates, arrows move 1 frame (`Shift`: 10). `Ctrl/Cmd+Z`, `Ctrl/Cmd+Shift+Z` or `Ctrl+Y`: undo and redo (last 100 edits of this package, until it is saved or the tab is reloaded).
 
-A new or duplicated cue is placed at the first free frame on its channel. Moving a cue onto another on the same channel is allowed, shown in red, and blocks saving (`TIMING_CUE_CONFLICT`).
+A new or duplicated cue is placed at the first free frame on its channel. Audio clips can share a scene and can overlap; duplicating a voice-over creates a new clip after the original while reusing its audio asset. Moving a visual cue onto another on the same channel is allowed, shown in red, and blocks saving (`TIMING_CUE_CONFLICT`).
 
 ## Limits
 - Sound and caption fonts can only be assets **already in the package**. Adding library audio needs an extension of the composition contract (ADR and approval).
