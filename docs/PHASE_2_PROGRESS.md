@@ -1,10 +1,12 @@
-# Phase 2 Progress
+# Phase 2 Progress — Historical Implementation Record
+
+> **Closure update (2026-12-27):** Phase 1, Phase 2, and Audio Engine A0–A7 are closed by owner acceptance. This document retains implementation notes and known limitations from the development snapshot; its historical pending/missing labels are not the current milestone status. See [MILESTONE_CLOSURE.md](MILESTONE_CLOSURE.md).
 
 - Last completed subphase: **2F — Integration & Stabilization**
 - Audio track (`AUDIO_ENGINE.md`): A3 caption drawing implemented, awaiting approval. Next is A4, voice-over ingestion and timing.
 - Sample package `cas-first-horror/` loads with no warnings and plays in the Studio preview. Audio plays since A2; captions are drawn since A3.
 
-## Phase 1 status (incomplete)
+## Phase 1 implementation snapshot (historical; owner-accepted for closure)
 At the start of 2A (commit `dfc9e27`) the repository had the specification only. 2A added the part of Phase 1 it depends on.
 
 | Phase 1 item | State |
