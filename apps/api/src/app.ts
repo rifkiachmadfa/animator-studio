@@ -2,25 +2,31 @@ import { randomUUID } from 'node:crypto';
 import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import type { Db } from './db/database.js';
 import { errorBody, handleError, type ApiError, registerErrorHandling } from './errors.js';
+import { createLibrary } from './library.js';
+import type { DataLayout } from './paths.js';
+import { registerPackages } from './routes/packages.js';
+import { registerProjects } from './routes/projects.js';
 import { registerHealth } from './routes/health.js';
 import { assertLocal, registerLocalOnly } from './security.js';
 
 export interface AppOptions {
   readonly db: Db;
   readonly logger: FastifyBaseLogger;
+  /** Without it only the health route is registered. */
+  readonly layout?: DataLayout;
 }
 
 function setCommonHeaders(request: FastifyRequest, reply: FastifyReply): void {
   reply.header('x-request-id', request.id).header('x-content-type-options', 'nosniff');
 }
 
-export function buildApp({ db, logger }: AppOptions): FastifyInstance {
+export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
   const app = Fastify({
     loggerInstance: logger,
     genReqId: () => randomUUID(),
     bodyLimit: 1_048_576,
     // Unknown properties are errors, as in the package schemas. Fastify drops them by default.
-    ajv: { customOptions: { removeAdditional: false } },
+    ajv: { customOptions: { removeAdditional: false, coerceTypes: false } },
     // Requests already accepted finish normally during shutdown.
     return503OnClosing: false,
     // Errors raised before routing, such as a malformed URL. Hooks do not run for them.
@@ -44,5 +50,10 @@ export function buildApp({ db, logger }: AppOptions): FastifyInstance {
   registerLocalOnly(app);
   app.addHook('onSend', async (request, reply) => setCommonHeaders(request, reply));
   registerHealth(app, db);
+  if (layout) {
+    const library = createLibrary(db, layout, logger);
+    registerProjects(app, library);
+    registerPackages(app, library);
+  }
   return app;
 }

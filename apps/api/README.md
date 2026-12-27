@@ -1,6 +1,6 @@
 # CAS API
 
-Local backend for one owner on one computer (ADR-007). Phase 3A: foundation only. Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
+Local backend for one owner on one computer (ADR-007). Phase 3A and 3B: foundation, projects, episodes and package import. Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
 
 ## Run
 Needs Node.js 22.13 or newer and pnpm 10. From the repository root:
@@ -27,13 +27,25 @@ Optional. Set environment variables, or copy `.env.example` to `.env` in the rep
 ## Data directory
 ```text
 database/   cas.sqlite, instance.lock
-projects/   (used from 3B)
-temp/       (used from 3B)
+projects/   projects, episodes and stored package ZIPs
+temp/       emptied at startup
+orphaned/   folders found without a database record
 logs/       api.log, api.log.1
 ```
 To back up, stop the API and copy the whole directory. There is no automatic backup before a migration, and migrations only go forward.
 
 The log rotates at startup once it passes 10 MB.
+
+## Import a package
+From the repository root, with the API running:
+
+```sh
+node scripts/zip-package.mjs cas-first-horror sample.zip
+curl -X POST http://127.0.0.1:4000/v1/projects -H "content-type: application/json" -d '{"name":"Horor"}'
+curl -X POST http://127.0.0.1:4000/v1/projects/PROJECT_ID/episodes -H "content-type: application/json" -d '{"number":1,"title":"Kamar 307"}'
+curl -X POST "http://127.0.0.1:4000/v1/packages/import?episodeId=EPISODE_ID" -H "content-type: application/zip" --data-binary @sample.zip
+```
+In Windows PowerShell use `curl.exe`, and put JSON bodies in a file (`-d "@body.json"`).
 
 ## Test
 ```sh

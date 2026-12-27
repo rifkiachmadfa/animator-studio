@@ -12,8 +12,8 @@ describe('storage', () => {
   it('creates the layout and database, and migrates only once', () => {
     const root = join(tempDir(), 'nested', 'cas data é');
     const first = openStorage(root);
-    expect(first.migration).toEqual({ applied: [1], version: 1 });
-    expect(readdirSync(root).sort()).toEqual(['database', 'logs', 'projects', 'temp']);
+    expect(first.migration).toEqual({ applied: MIGRATIONS.map((m) => m.version), version: MIGRATIONS.length });
+    expect(readdirSync(root).sort()).toEqual(['database', 'logs', 'orphaned', 'projects', 'temp']);
     expect(existsSync(first.layout.databaseFile)).toBe(true);
     expect(first.db.pragma('journal_mode', { simple: true })).toBe('wal');
     expect(first.db.pragma('foreign_keys', { simple: true })).toBe(1);
@@ -22,7 +22,7 @@ describe('storage', () => {
     first.close();
 
     const second = openStorage(root);
-    expect(second.migration).toEqual({ applied: [], version: 1 });
+    expect(second.migration).toEqual({ applied: [], version: MIGRATIONS.length });
     expect(second.db.prepare("SELECT value FROM app_meta WHERE key = 'created_at'").pluck().get()).toBe(created);
     second.close();
   });
@@ -57,7 +57,7 @@ describe('migrations', () => {
     migrate(db);
     expect(() => migrate(db, next('CREATE TABLE half (id INTEGER); INSERT INTO missing VALUES (1);'))).toThrow(/missing/);
     expect(db.prepare("SELECT count(*) FROM sqlite_master WHERE name = 'half'").pluck().get()).toBe(0);
-    expect(migrate(db, next('CREATE TABLE half (id INTEGER);'))).toEqual({ applied: [2], version: 2 });
+    expect(migrate(db, next('CREATE TABLE half (id INTEGER);'))).toEqual({ applied: [MIGRATIONS.length + 1], version: MIGRATIONS.length + 1 });
     db.close();
   });
 

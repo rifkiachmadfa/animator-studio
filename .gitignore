@@ -12,5 +12,6 @@ test-results/
 *.webm
 *.mov
 *.log
+*.zip
 .DS_Store
 packages/contracts/src/generated/

@@ -13,6 +13,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly details?: readonly ErrorDetail[],
+    /** Added to the body next to `error`, such as a validation report. */
+    readonly extra?: Readonly<Record<string, unknown>>,
   ) {
     super(message);
   }
@@ -41,7 +43,7 @@ export function errorBody(requestId: string, code: string, message: string, deta
 
 export function handleError(error: FastifyError | ApiError, request: FastifyRequest, reply: FastifyReply): FastifyReply {
   if (error instanceof ApiError) {
-    return reply.code(error.statusCode).send(errorBody(request.id, error.code, error.message, error.details));
+    return reply.code(error.statusCode).send({ ...errorBody(request.id, error.code, error.message, error.details), ...error.extra });
   }
   if (error.validation) {
     const details = error.validation.map((v) => ({

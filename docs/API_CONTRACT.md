@@ -1,6 +1,6 @@
 # API Contract v1
 
-Base URL `http://127.0.0.1:4000`. JSON, UTF-8. **Only `GET /v1/health` is implemented (Phase 3A).** Everything under "Planned" is a draft that its subphase may refine.
+Base URL `http://127.0.0.1:4000`. JSON, UTF-8. **Health (3A) and the 3B routes are implemented.** Routes marked 3C and 3E are drafts.
 
 ## Common rules
 - No authentication. The API listens on loopback only.
@@ -36,7 +36,11 @@ Clients should branch on `code`, not `message`.
 }
 ```
 
-## Planned (not implemented)
+## Projects, episodes, packages (3B, implemented) and renders (planned)
+- IDs are UUIDs. `cursor` is the opaque value from `nextCursor`; `limit` defaults to 50.
+- Request values are not type-coerced.
+- Error codes: `409 EPISODE_NUMBER_TAKEN`, `409 PACKAGE_VERSION_CONFLICT`, `422 PACKAGE_INVALID` with `report: { valid, schemaVersion, validatorVersion, packageHash, errors: Issue[], warnings: Issue[], stats }`.
+- Deletes remove the files too. Refusing while a render job is active arrives with 3C.
 
 Shared types. IDs are server-generated strings; times are ISO 8601 UTC.
 ```ts
@@ -65,7 +69,7 @@ type Job = {
 | 3B | `POST /v1/projects` | `{ name: 1..200, description?: 0..2000 }` | `201 Project` |
 | 3B | `GET /v1/projects/:projectId` | — | `200 Project & { episodes: Episode[] }` |
 | 3B | `PATCH /v1/projects/:projectId` | `{ name?, description? }`, at least one | `200 Project` |
-| 3B | `DELETE /v1/projects/:projectId` | — | `204`; `409` while a job is active |
+| 3B | `DELETE /v1/projects/:projectId` | — | `204`; `409` while a job is active (from 3C) |
 | 3B | `GET /v1/projects/:projectId/episodes` | page query | `200 Page<Episode>` |
 | 3B | `POST /v1/projects/:projectId/episodes` | `{ number: 1..9999, title: 1..200, description? }` | `201 Episode`; `409` number taken |
 | 3B | `GET`, `PATCH`, `DELETE /v1/episodes/:episodeId` | as for projects | `200`, `200`, `204` |

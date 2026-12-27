@@ -1,0 +1,2313 @@
+diff --git a/.env.example b/.env.example
+index f639ad6..b0a8785 100644
+--- a/.env.example
++++ b/.env.example
+@@ -1,9 +1,6 @@
+-NODE_ENV=development
+-DATABASE_URL=postgresql://cas:cas@localhost:5432/cas
+-REDIS_URL=redis://localhost:6379
+-S3_ENDPOINT=http://localhost:9000
+-S3_BUCKET=cas-assets
+-S3_ACCESS_KEY=cas-dev
+-S3_SECRET_KEY=change-me
++# All optional. See apps/api/README.md.
++CAS_API_HOST=127.0.0.1
+ CAS_API_PORT=4000
+-CAS_RENDER_CONCURRENCY=1
++# Absolute path outside the repository. Empty uses the per-user default.
++CAS_DATA_DIR=
++CAS_LOG_LEVEL=info
+diff --git a/README.md b/README.md
+index 1b69fab..9d52f45 100644
+--- a/README.md
++++ b/README.md
+@@ -11,13 +11,23 @@ CAS separates creative authoring, studio UI, deterministic scene playback, and v
+ - **2.5D system:** layered SVG/DOM planes, CSS perspective/transforms, parallax camera, depth ordering and lighting overlays.
+ - **Effects:** PixiJS is an optional effects layer, not a dependency of every scene.
+ - **Render:** Playwright + Chromium for deterministic frame capture; FFmpeg for video/audio muxing and encoding.
+-- **Backend:** Node.js + TypeScript API; PostgreSQL metadata; Redis + BullMQ jobs; S3-compatible object storage.
++- **Backend:** local Node.js + TypeScript API; SQLite metadata and job queue; files on the local filesystem (ADR-007).
+ - **Package contract:** versioned JSON manifest + scene JSON + referenced assets. No uploaded executable scripts.
+ 
+ ## First output target
+ 
+ 1080×1920, 9:16, 30 fps, H.264 MP4, AAC audio. Runtime and codec settings are profile-driven.
+ 
++## Local backend
++
++Phase 3A provides the API foundation. See [`apps/api/README.md`](apps/api/README.md).
++
++```sh
++pnpm install
++pnpm build
++pnpm --filter @cas/api start   # http://127.0.0.1:4000/v1/health
++```
++
+ ## Repository map
+ 
+ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/REPOSITORY_STRUCTURE.md`](docs/REPOSITORY_STRUCTURE.md), and [`docs/ROADMAP.md`](docs/ROADMAP.md).
+diff --git a/apps/api/README.md b/apps/api/README.md
+index 874ed5d..1b0fd79 100644
+--- a/apps/api/README.md
++++ b/apps/api/README.md
+@@ -1,3 +1,42 @@
+ # CAS API
+ 
+-Node.js + TypeScript API. Owns authentication, package import/validation, project metadata, render job lifecycle, storage access and signed URLs. Never runs package-supplied code.
++Local backend for one owner on one computer (ADR-007). Phase 3A: foundation only. Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
++
++## Run
++Needs Node.js 22.13 or newer and pnpm 10. From the repository root:
++
++```sh
++pnpm install
++pnpm build
++pnpm --filter @cas/api start
++curl http://127.0.0.1:4000/v1/health      # PowerShell: curl.exe
++```
++
++`dev` rebuilds then starts. On shutdown, open connections get 5 s to finish. `migrate` creates or upgrades the database without starting the API (the API must be stopped). Stop with Ctrl+C.
++
++## Configuration
++Optional. Set environment variables, or copy `.env.example` to `.env` in the repository root.
++
++| Variable | Default | Notes |
++|---|---|---|
++| `CAS_API_HOST` | `127.0.0.1` | or `::1`; others are refused |
++| `CAS_API_PORT` | `4000` | |
++| `CAS_DATA_DIR` | Windows `%LOCALAPPDATA%\CAS`; Linux `$XDG_DATA_HOME/cas` or `~/.local/share/cas` | absolute, outside the repository, on a local disk (no `\\server\share` paths) |
++| `CAS_LOG_LEVEL` | `info` | `fatal` … `trace`, `silent` |
++
++## Data directory
++```text
++database/   cas.sqlite, instance.lock
++projects/   (used from 3B)
++temp/       (used from 3B)
++logs/       api.log, api.log.1
++```
++To back up, stop the API and copy the whole directory. There is no automatic backup before a migration, and migrations only go forward.
++
++The log rotates at startup once it passes 10 MB.
++
++## Test
++```sh
++pnpm --filter @cas/api typecheck
++pnpm --filter @cas/api test
++```
+diff --git a/apps/api/package.json b/apps/api/package.json
+new file mode 100644
+index 0000000..abc0730
+--- /dev/null
++++ b/apps/api/package.json
+@@ -0,0 +1,28 @@
++{
++  "name": "@cas/api",
++  "version": "0.1.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=22.13"
++  },
++  "scripts": {
++    "build": "tsc -p tsconfig.build.json",
++    "typecheck": "tsc -p tsconfig.json --noEmit",
++    "test": "tsc -p tsconfig.build.json && vitest run",
++    "dev": "tsc -p tsconfig.build.json && node --env-file-if-exists=../../.env dist/main.js",
++    "start": "node --env-file-if-exists=../../.env dist/main.js",
++    "migrate": "node --env-file-if-exists=../../.env dist/migrate.js"
++  },
++  "dependencies": {
++    "better-sqlite3": "13.2.0",
++    "fastify": "5.12.10",
++    "pino": "10.4.0"
++  },
++  "devDependencies": {
++    "@types/better-sqlite3": "9.6.0",
++    "@types/node": "22.20.8",
++    "typescript": "5.9.3",
++    "vitest": "3.2.7"
++  }
++}
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+new file mode 100644
+index 0000000..e850f0c
+--- /dev/null
++++ b/apps/api/src/app.ts
+@@ -0,0 +1,48 @@
++import { randomUUID } from 'node:crypto';
++import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
++import type { Db } from './db/database.js';
++import { errorBody, handleError, type ApiError, registerErrorHandling } from './errors.js';
++import { registerHealth } from './routes/health.js';
++import { assertLocal, registerLocalOnly } from './security.js';
++
++export interface AppOptions {
++  readonly db: Db;
++  readonly logger: FastifyBaseLogger;
++}
++
++function setCommonHeaders(request: FastifyRequest, reply: FastifyReply): void {
++  reply.header('x-request-id', request.id).header('x-content-type-options', 'nosniff');
++}
++
++export function buildApp({ db, logger }: AppOptions): FastifyInstance {
++  const app = Fastify({
++    loggerInstance: logger,
++    genReqId: () => randomUUID(),
++    bodyLimit: 1_048_576,
++    // Unknown properties are errors, as in the package schemas. Fastify drops them by default.
++    ajv: { customOptions: { removeAdditional: false } },
++    // Requests already accepted finish normally during shutdown.
++    return503OnClosing: false,
++    // Errors raised before routing, such as a malformed URL. Hooks do not run for them.
++    frameworkErrors: (error, request, reply) => {
++      setCommonHeaders(request, reply);
++      try {
++        assertLocal(request);
++      } catch (refused) {
++        return void handleError(refused as ApiError, request, reply);
++      }
++      void handleError(error, request, reply);
++    },
++    clientErrorHandler: (error, socket) => {
++      logger.debug({ err: error }, 'client error');
++      if (!socket.writable) return void socket.destroy();
++      const body = JSON.stringify(errorBody(randomUUID(), 'BAD_REQUEST', 'Malformed HTTP request'));
++      socket.end(`HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`);
++    },
++  });
++  registerErrorHandling(app);
++  registerLocalOnly(app);
++  app.addHook('onSend', async (request, reply) => setCommonHeaders(request, reply));
++  registerHealth(app, db);
++  return app;
++}
+diff --git a/apps/api/src/config.ts b/apps/api/src/config.ts
+new file mode 100644
+index 0000000..3a59e15
+--- /dev/null
++++ b/apps/api/src/config.ts
+@@ -0,0 +1,53 @@
++import { fileURLToPath } from 'node:url';
++import { defaultDataDir, findRepositoryRoot, hostEnvironment, isInside, realPath, type PathEnvironment } from './paths.js';
++
++export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
++export type LogLevel = (typeof LOG_LEVELS)[number];
++
++/** There is no authentication, so only loopback addresses are accepted. */
++export const LOOPBACK_HOSTS = ['127.0.0.1', '::1'] as const;
++
++export interface Config {
++  readonly host: (typeof LOOPBACK_HOSTS)[number];
++  readonly port: number;
++  readonly dataDir: string;
++  readonly logLevel: LogLevel;
++}
++
++export class ConfigError extends Error {
++  override readonly name = 'ConfigError';
++}
++
++export function loadConfig(environment: PathEnvironment = hostEnvironment(process.env)): Config {
++  // An empty variable means "not set", as in a .env line with no value.
++  const read = (name: string) => environment.env[name]?.trim() || undefined;
++
++  const hostText = read('CAS_API_HOST') ?? '127.0.0.1';
++  const host = LOOPBACK_HOSTS.find((h) => h === hostText);
++  if (!host) throw new ConfigError(`CAS_API_HOST must be one of ${LOOPBACK_HOSTS.join(', ')} (got "${hostText}"): the API has no authentication`);
++
++  const portText = read('CAS_API_PORT') ?? '4000';
++  const port = Number(portText);
++  if (!/^\d{1,5}$/.test(portText) || port > 65_535) throw new ConfigError(`CAS_API_PORT must be 0 to 65535 (got "${portText}")`);
++
++  const levelText = read('CAS_LOG_LEVEL') ?? 'info';
++  const logLevel = LOG_LEVELS.find((l) => l === levelText);
++  if (!logLevel) throw new ConfigError(`CAS_LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')} (got "${levelText}")`);
++
++  const configured = read('CAS_DATA_DIR');
++  const dataDir = configured ?? defaultDataDir(environment);
++  // Relative paths would depend on the directory the API was started from.
++  if (!isAbsoluteFor(environment.platform, dataDir)) throw new ConfigError(`CAS_DATA_DIR must be an absolute local path (got "${dataDir}")`);
++  const resolved = realPath(dataDir);
++  const repository = findRepositoryRoot(fileURLToPath(new URL('.', import.meta.url)));
++  if (repository && isInside(realPath(repository), resolved)) {
++    throw new ConfigError(`CAS_DATA_DIR must be outside the source repository (got "${resolved}")`);
++  }
++  return { host, port, dataDir: resolved, logLevel };
++}
++
++function isAbsoluteFor(platform: NodeJS.Platform, path: string): boolean {
++  // On Windows a drive letter is required: "\cas" depends on the current drive, and
++  // \\server\share or \\?\ paths may be network shares and defeat the repository check.
++  return platform === 'win32' ? /^[a-z]:[\\/]/i.test(path) : path.startsWith('/');
++}
+diff --git a/apps/api/src/db/database.ts b/apps/api/src/db/database.ts
+new file mode 100644
+index 0000000..489a44a
+--- /dev/null
++++ b/apps/api/src/db/database.ts
+@@ -0,0 +1,27 @@
++import Database from 'better-sqlite3';
++
++export type Db = Database.Database;
++
++export class DatabaseError extends Error {
++  override readonly name = 'DatabaseError';
++}
++
++/** Opens or creates the metadata database. Media files never go into it. */
++export function openDatabase(file: string): Db {
++  let db: Db | undefined;
++  try {
++    db = new Database(file, { timeout: 5_000 });
++    const mode = db.pragma('journal_mode = WAL', { simple: true });
++    if (mode !== 'wal') throw new DatabaseError(`Cannot enable WAL mode (got "${String(mode)}")`);
++    // A committed job state must survive a power cut.
++    db.pragma('synchronous = FULL');
++    db.pragma('foreign_keys = ON');
++    const check = db.pragma('quick_check', { simple: true });
++    if (check !== 'ok') throw new DatabaseError(`Integrity check failed: ${String(check)}`);
++    return db;
++  } catch (error) {
++    db?.close();
++    if (error instanceof DatabaseError) throw error;
++    throw new DatabaseError(`Cannot open database "${file}": ${(error as Error).message}`, { cause: error });
++  }
++}
+diff --git a/apps/api/src/db/lock.ts b/apps/api/src/db/lock.ts
+new file mode 100644
+index 0000000..6a32c62
+--- /dev/null
++++ b/apps/api/src/db/lock.ts
+@@ -0,0 +1,28 @@
++/**
++ * One process per data directory. The lock is an open exclusive SQLite transaction, so
++ * the operating system releases it when the process dies: there is no stale lock file
++ * to clean up, on Windows or Linux. Do not put the data directory on a network share.
++ */
++import Database from 'better-sqlite3';
++
++export class DataDirInUseError extends Error {
++  override readonly name = 'DataDirInUseError';
++}
++
++export interface InstanceLock {
++  release(): void;
++}
++
++export function acquireInstanceLock(file: string): InstanceLock {
++  const db = new Database(file, { timeout: 0 });
++  try {
++    db.exec('BEGIN EXCLUSIVE');
++  } catch (error) {
++    db.close();
++    if ((error as { code?: string }).code?.startsWith('SQLITE_BUSY')) {
++      throw new DataDirInUseError(`Another CAS process is using this data directory (lock: ${file})`);
++    }
++    throw error;
++  }
++  return { release: () => void (db.open && db.close()) };
++}
+diff --git a/apps/api/src/db/migrations.ts b/apps/api/src/db/migrations.ts
+new file mode 100644
+index 0000000..b737b57
+--- /dev/null
++++ b/apps/api/src/db/migrations.ts
+@@ -0,0 +1,70 @@
++/**
++ * Forward-only migrations. Published entries are never edited: add a new one.
++ * The SQL lives in code so that the build needs no file copying.
++ */
++import { createHash } from 'node:crypto';
++import { DatabaseError, type Db } from './database.js';
++
++export interface Migration {
++  readonly version: number;
++  readonly name: string;
++  readonly sql: string;
++}
++
++export const MIGRATIONS: readonly Migration[] = [
++  {
++    version: 1,
++    name: 'app_metadata',
++    sql: `
++      CREATE TABLE app_meta (
++        key   TEXT PRIMARY KEY,
++        value TEXT NOT NULL
++      ) STRICT;
++      INSERT INTO app_meta (key, value) VALUES ('created_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
++    `,
++  },
++];
++
++const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');
++
++export interface MigrationResult {
++  readonly applied: readonly number[];
++  readonly version: number;
++}
++
++export function migrate(db: Db, migrations: readonly Migration[] = MIGRATIONS): MigrationResult {
++  migrations.forEach((m, i) => {
++    if (m.version !== i + 1) throw new DatabaseError(`Migration versions must be 1, 2, 3, ... (found ${m.version} at position ${i + 1})`);
++  });
++  db.exec(`
++    CREATE TABLE IF NOT EXISTS schema_migrations (
++      version    INTEGER PRIMARY KEY,
++      name       TEXT NOT NULL,
++      checksum   TEXT NOT NULL,
++      applied_at TEXT NOT NULL
++    ) STRICT
++  `);
++
++  // Everything already applied is checked before anything new is run.
++  const done = db.prepare('SELECT version, name, checksum FROM schema_migrations ORDER BY version').all() as
++    { version: number; name: string; checksum: string }[];
++  done.forEach((row, i) => {
++    const known = migrations[i];
++    if (!known) throw new DatabaseError(`The database is at version ${done[done.length - 1]!.version}, newer than this CAS (${migrations.length}). Update CAS.`);
++    if (row.version !== known.version || row.name !== known.name || row.checksum !== checksum(known.sql)) {
++      throw new DatabaseError(`Applied migration ${row.version} "${row.name}" does not match this CAS`);
++    }
++  });
++
++  const record = db.prepare('INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)');
++  const applied: number[] = [];
++  for (const migration of migrations.slice(done.length)) {
++    // A migration and its record commit together or not at all.
++    db.transaction(() => {
++      db.exec(migration.sql);
++      record.run(migration.version, migration.name, checksum(migration.sql), new Date().toISOString());
++    }).immediate();
++    applied.push(migration.version);
++  }
++  return { applied, version: migrations.length };
++}
+diff --git a/apps/api/src/errors.ts b/apps/api/src/errors.ts
+new file mode 100644
+index 0000000..4b9b98b
+--- /dev/null
++++ b/apps/api/src/errors.ts
+@@ -0,0 +1,65 @@
++/** Every error response has the same shape (docs/API_CONTRACT.md). */
++import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
++
++export interface ErrorDetail {
++  readonly path: string;
++  readonly message: string;
++}
++
++export class ApiError extends Error {
++  override readonly name = 'ApiError';
++  constructor(
++    readonly statusCode: number,
++    readonly code: string,
++    message: string,
++    readonly details?: readonly ErrorDetail[],
++  ) {
++    super(message);
++  }
++}
++
++export interface ErrorBody {
++  readonly error: {
++    readonly code: string;
++    readonly message: string;
++    readonly requestId: string;
++    readonly details?: readonly ErrorDetail[];
++  };
++}
++
++const CLIENT_CODES: Readonly<Record<number, string>> = {
++  400: 'BAD_REQUEST',
++  404: 'NOT_FOUND',
++  413: 'PAYLOAD_TOO_LARGE',
++  414: 'URI_TOO_LONG',
++  415: 'UNSUPPORTED_MEDIA_TYPE',
++};
++
++export function errorBody(requestId: string, code: string, message: string, details?: readonly ErrorDetail[]): ErrorBody {
++  return { error: { code, message, requestId, ...(details ? { details } : {}) } };
++}
++
++export function handleError(error: FastifyError | ApiError, request: FastifyRequest, reply: FastifyReply): FastifyReply {
++  if (error instanceof ApiError) {
++    return reply.code(error.statusCode).send(errorBody(request.id, error.code, error.message, error.details));
++  }
++  if (error.validation) {
++    const details = error.validation.map((v) => ({
++      path: `${error.validationContext ?? 'request'}${v.instancePath}`,
++      message: v.message ?? v.keyword,
++    }));
++    return reply.code(400).send(errorBody(request.id, 'VALIDATION_FAILED', 'The request does not match its schema', details));
++  }
++  const status = error.statusCode ?? 500;
++  if (status >= 400 && status < 500) {
++    return reply.code(status).send(errorBody(request.id, CLIENT_CODES[status] ?? 'BAD_REQUEST', error.message));
++  }
++  // Internal messages can hold paths or SQL, so they go to the log only.
++  request.log.error({ err: error }, 'request failed');
++  return reply.code(500).send(errorBody(request.id, 'INTERNAL_ERROR', 'Unexpected server error'));
++}
++
++export function registerErrorHandling(app: FastifyInstance): void {
++  app.setErrorHandler(handleError);
++  app.setNotFoundHandler((request, reply) => reply.code(404).send(errorBody(request.id, 'NOT_FOUND', 'Route not found')));
++}
+diff --git a/apps/api/src/logger.ts b/apps/api/src/logger.ts
+new file mode 100644
+index 0000000..e9d8548
+--- /dev/null
++++ b/apps/api/src/logger.ts
+@@ -0,0 +1,31 @@
++/** JSON lines to stdout and to logs/api.log. */
++import { renameSync, rmSync, statSync } from 'node:fs';
++import { pino, type Logger } from 'pino';
++import type { LogLevel } from './config.js';
++
++const ROTATE_BYTES = 10 * 1_048_576;
++
++export interface AppLogger {
++  readonly logger: Logger;
++  close(): void;
++}
++
++const ignore = () => {};
++
++/** Keeps one previous file. Call only while holding the instance lock. */
++function rotate(file: string): void {
++  if ((statSync(file, { throwIfNoEntry: false })?.size ?? 0) < ROTATE_BYTES) return;
++  rmSync(`${file}.1`, { force: true });
++  renameSync(file, `${file}.1`);
++}
++
++export function createLogger(level: LogLevel, file: string): AppLogger {
++  if (level === 'silent') return { logger: pino({ level }), close: () => {} };
++  rotate(file);
++  // A closed console or pipe must not stop the API; the file keeps the log.
++  if (process.stdout.listenerCount('error', ignore) === 0) process.stdout.on('error', ignore);
++  // Synchronous, so that the last lines before an exit are not lost.
++  const destination = pino.destination({ dest: file, sync: true });
++  const logger = pino({ level }, pino.multistream([{ level, stream: process.stdout }, { level, stream: destination }]));
++  return { logger, close: () => destination.end() };
++}
+diff --git a/apps/api/src/main.ts b/apps/api/src/main.ts
+new file mode 100644
+index 0000000..0bfbc31
+--- /dev/null
++++ b/apps/api/src/main.ts
+@@ -0,0 +1,44 @@
++#!/usr/bin/env node
++import { loadConfig } from './config.js';
++import { startServer } from './server.js';
++
++const SHUTDOWN_TIMEOUT_MS = 10_000;
++
++const fail = (error: unknown) => {
++  // Expected startup problems get one readable line; anything else keeps its stack.
++  const known = error instanceof Error && ['ConfigError', 'DataDirInUseError', 'DatabaseError'].includes(error.name);
++  const inUse = (error as NodeJS.ErrnoException | null)?.code === 'EADDRINUSE';
++  console.error(known || inUse ? `CAS API: ${(error as Error).message}` : error);
++  process.exitCode = 1;
++};
++
++async function main(): Promise<void> {
++  const server = await startServer(loadConfig());
++
++  let stopping = false;
++  const stop = (reason: string, code: number) => {
++    // A second signal means "now". The database is safe: SQLite recovers its WAL.
++    if (stopping) process.exit(1);
++    stopping = true;
++    process.exitCode = code;
++    const timer = setTimeout(() => {
++      server.fatal(undefined, `shutdown after ${reason} timed out`);
++      console.error(`CAS API: shutdown after ${reason} timed out`);
++      process.exit(1);
++    }, SHUTDOWN_TIMEOUT_MS);
++    timer.unref();
++    server.close().then(() => clearTimeout(timer), fail);
++  };
++
++  // SIGBREAK is Ctrl+Break on Windows; SIGHUP also covers a closed Windows console.
++  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'] as const) process.on(signal, () => stop(signal, 0));
++  for (const event of ['uncaughtException', 'unhandledRejection'] as const) {
++    process.on(event, (error: unknown) => {
++      server.fatal(error, event);
++      console.error(`CAS API: ${event}`, error);
++      stop(event, 1);
++    });
++  }
++}
++
++main().catch(fail);
+diff --git a/apps/api/src/migrate.ts b/apps/api/src/migrate.ts
+new file mode 100644
+index 0000000..c2cd3cd
+--- /dev/null
++++ b/apps/api/src/migrate.ts
+@@ -0,0 +1,15 @@
++#!/usr/bin/env node
++/** Creates or upgrades the database without starting the API. Fails while the API runs. */
++import { loadConfig } from './config.js';
++import { openStorage } from './storage.js';
++
++try {
++  const storage = openStorage(loadConfig().dataDir);
++  const { applied, version } = storage.migration;
++  console.log(applied.length ? `Applied migrations: ${applied.join(', ')}` : 'No pending migrations');
++  console.log(`Schema version ${version}: ${storage.layout.databaseFile}`);
++  storage.close();
++} catch (error) {
++  console.error(`CAS migrate: ${(error as Error).message}`);
++  process.exitCode = 1;
++}
+diff --git a/apps/api/src/paths.ts b/apps/api/src/paths.ts
+new file mode 100644
+index 0000000..a50206e
+--- /dev/null
++++ b/apps/api/src/paths.ts
+@@ -0,0 +1,84 @@
++/** Where application data lives. It is never inside the source repository. */
++import { existsSync, realpathSync } from 'node:fs';
++import { homedir } from 'node:os';
++import { posix, win32 } from 'node:path';
++
++export interface PathEnvironment {
++  readonly platform: NodeJS.Platform;
++  readonly env: Readonly<Record<string, string | undefined>>;
++  readonly home: string;
++}
++
++export const hostEnvironment = (env: PathEnvironment['env']): PathEnvironment => ({
++  platform: process.platform,
++  env,
++  home: homedir(),
++});
++
++const pathFor = (platform: NodeJS.Platform) => (platform === 'win32' ? win32 : posix);
++
++/** Windows: %LOCALAPPDATA%\CAS. Others: $XDG_DATA_HOME/cas or ~/.local/share/cas. */
++export function defaultDataDir({ platform, env, home }: PathEnvironment): string {
++  const path = pathFor(platform);
++  if (platform === 'win32') {
++    const local = env['LOCALAPPDATA'];
++    return path.join(local && path.isAbsolute(local) ? local : path.join(home, 'AppData', 'Local'), 'CAS');
++  }
++  // The XDG specification says to ignore a relative value.
++  const xdg = env['XDG_DATA_HOME'];
++  return path.join(xdg && path.isAbsolute(xdg) ? xdg : path.join(home, '.local', 'share'), 'cas');
++}
++
++export function isInside(parent: string, child: string, platform: NodeJS.Platform = process.platform): boolean {
++  const path = pathFor(platform);
++  const relative = path.relative(parent, child);
++  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
++}
++
++/** Resolves symlinks in the part of the path that already exists. */
++export function realPath(target: string): string {
++  const path = pathFor(process.platform);
++  let current = path.resolve(target);
++  const missing: string[] = [];
++  while (!existsSync(current) && path.dirname(current) !== current) {
++    missing.unshift(path.basename(current));
++    current = path.dirname(current);
++  }
++  return path.join(existsSync(current) ? realpathSync(current) : current, ...missing);
++}
++
++/** The repository this code runs from, if any. */
++export function findRepositoryRoot(from: string): string | undefined {
++  const path = pathFor(process.platform);
++  for (let current = path.resolve(from); ; current = path.dirname(current)) {
++    if (existsSync(path.join(current, 'pnpm-workspace.yaml'))) return current;
++    if (path.dirname(current) === current) return undefined;
++  }
++}
++
++export interface DataLayout {
++  readonly root: string;
++  readonly database: string;
++  readonly projects: string;
++  readonly temp: string;
++  readonly logs: string;
++  readonly databaseFile: string;
++  readonly lockFile: string;
++  readonly logFile: string;
++}
++
++export function dataLayout(root: string): DataLayout {
++  const path = pathFor(process.platform);
++  const database = path.join(root, 'database');
++  const logs = path.join(root, 'logs');
++  return {
++    root,
++    database,
++    projects: path.join(root, 'projects'),
++    temp: path.join(root, 'temp'),
++    logs,
++    databaseFile: path.join(database, 'cas.sqlite'),
++    lockFile: path.join(database, 'instance.lock'),
++    logFile: path.join(logs, 'api.log'),
++  };
++}
+diff --git a/apps/api/src/routes/health.ts b/apps/api/src/routes/health.ts
+new file mode 100644
+index 0000000..1053eed
+--- /dev/null
++++ b/apps/api/src/routes/health.ts
+@@ -0,0 +1,52 @@
++import type { FastifyInstance } from 'fastify';
++import type { Db } from '../db/database.js';
++
++export const SERVICE = 'cas-api';
++export const API_VERSION = '0.1.0';
++
++const healthSchema = {
++  type: 'object',
++  additionalProperties: false,
++  required: ['status', 'service', 'version', 'uptimeSeconds', 'database'],
++  properties: {
++    status: { type: 'string', enum: ['ok', 'error'] },
++    service: { type: 'string', const: SERVICE },
++    version: { type: 'string' },
++    uptimeSeconds: { type: 'integer', minimum: 0 },
++    database: {
++      type: 'object',
++      additionalProperties: false,
++      required: ['ok', 'schemaVersion'],
++      properties: { ok: { type: 'boolean' }, schemaVersion: { type: ['integer', 'null'] } },
++    },
++  },
++} as const;
++
++export interface Health {
++  status: 'ok' | 'error';
++  service: typeof SERVICE;
++  version: string;
++  uptimeSeconds: number;
++  database: { ok: boolean; schemaVersion: number | null };
++}
++
++export function registerHealth(app: FastifyInstance, db: Db): void {
++  const startedAt = process.hrtime.bigint();
++  app.get('/v1/health', { schema: { querystring: { type: 'object', additionalProperties: false }, response: { 200: healthSchema, 503: healthSchema } } }, async (request, reply) => {
++    let schemaVersion: number | null = null;
++    try {
++      schemaVersion = db.prepare('SELECT max(version) FROM schema_migrations').pluck().get() as number;
++    } catch (error) {
++      request.log.error({ err: error }, 'database health check failed');
++    }
++    const ok = schemaVersion !== null;
++    const body: Health = {
++      status: ok ? 'ok' : 'error',
++      service: SERVICE,
++      version: API_VERSION,
++      uptimeSeconds: Number((process.hrtime.bigint() - startedAt) / 1_000_000_000n),
++      database: { ok, schemaVersion },
++    };
++    return reply.code(ok ? 200 : 503).header('cache-control', 'no-store').send(body);
++  });
++}
+diff --git a/apps/api/src/security.ts b/apps/api/src/security.ts
+new file mode 100644
+index 0000000..a341407
+--- /dev/null
++++ b/apps/api/src/security.ts
+@@ -0,0 +1,28 @@
++/**
++ * Binding to loopback keeps other computers out, but not web pages open in the owner's
++ * browser. Checking Host blocks DNS rebinding; checking Origin blocks cross-site requests.
++ */
++import type { FastifyInstance, FastifyRequest } from 'fastify';
++import { ApiError } from './errors.js';
++
++const LOCAL_NAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
++
++export function isLocalHost(host: string | undefined): boolean {
++  const match = /^(\[[0-9a-f:]+\]|[^:[\]]+)(?::\d{1,5})?$/i.exec(host ?? '');
++  return match !== null && LOCAL_NAMES.has(match[1]!.toLowerCase());
++}
++
++export function isLocalOrigin(origin: string): boolean {
++  const match = /^https?:\/\/([^/]+)$/i.exec(origin);
++  return match !== null && isLocalHost(match[1]);
++}
++
++export function assertLocal(request: FastifyRequest): void {
++  if (!isLocalHost(request.headers.host)) throw new ApiError(403, 'HOST_NOT_ALLOWED', 'Use a loopback host name');
++  const { origin } = request.headers;
++  if (origin !== undefined && !isLocalOrigin(origin)) throw new ApiError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-site requests are not allowed');
++}
++
++export function registerLocalOnly(app: FastifyInstance): void {
++  app.addHook('onRequest', async (request) => assertLocal(request));
++}
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+new file mode 100644
+index 0000000..e17e1fc
+--- /dev/null
++++ b/apps/api/src/server.ts
+@@ -0,0 +1,47 @@
++import { buildApp } from './app.js';
++import type { Config } from './config.js';
++import { createLogger } from './logger.js';
++import { openStorage } from './storage.js';
++
++/** How long open connections get to finish before they are cut. */
++const CLOSE_GRACE_MS = 5_000;
++
++export interface RunningServer {
++  readonly url: string;
++  /** Records a crash in the log file, not only on the console. */
++  fatal(error: unknown, message: string): void;
++  /** Stops accepting requests, then closes the database and releases the lock. Safe to call twice. */
++  close(): Promise<void>;
++}
++
++export async function startServer(config: Config): Promise<RunningServer> {
++  const storage = openStorage(config.dataDir);
++  let log: ReturnType<typeof createLogger> | undefined;
++  try {
++    log = createLogger(config.logLevel, storage.layout.logFile);
++    const { logger } = log;
++    const app = buildApp({ db: storage.db, logger });
++    const url = await app.listen({ host: config.host, port: config.port });
++    logger.info({ url, dataDir: storage.layout.root, schemaVersion: storage.migration.version, migrationsApplied: storage.migration.applied }, 'CAS API ready');
++
++    let closing: Promise<void> | undefined;
++    const close = async () => {
++      // A client that connects and never completes a request would keep close() waiting.
++      const cut = setTimeout(() => app.server.closeAllConnections(), CLOSE_GRACE_MS);
++      try {
++        await app.close();
++      } finally {
++        clearTimeout(cut);
++        storage.close();
++        logger.info('CAS API stopped');
++        log!.close();
++      }
++    };
++    return { url, fatal: (error, message) => logger.fatal({ err: error }, message), close: () => (closing ??= close()) };
++  } catch (error) {
++    log?.logger.fatal({ err: error }, 'startup failed');
++    log?.close();
++    storage.close();
++    throw error;
++  }
++}
+diff --git a/apps/api/src/storage.ts b/apps/api/src/storage.ts
+new file mode 100644
+index 0000000..af782b2
+--- /dev/null
++++ b/apps/api/src/storage.ts
+@@ -0,0 +1,40 @@
++import { mkdirSync } from 'node:fs';
++import { acquireInstanceLock } from './db/lock.js';
++import { openDatabase, type Db } from './db/database.js';
++import { migrate, type MigrationResult } from './db/migrations.js';
++import { dataLayout, type DataLayout } from './paths.js';
++
++export interface Storage {
++  readonly layout: DataLayout;
++  readonly db: Db;
++  readonly migration: MigrationResult;
++  close(): void;
++}
++
++/** Creates the data directory, takes the instance lock, opens and migrates the database. */
++export function openStorage(dataDir: string): Storage {
++  const layout = dataLayout(dataDir);
++  for (const directory of [layout.root, layout.database, layout.projects, layout.temp, layout.logs]) {
++    mkdirSync(directory, { recursive: true, mode: 0o700 });
++  }
++  const lock = acquireInstanceLock(layout.lockFile);
++  let db: Db | undefined;
++  try {
++    db = openDatabase(layout.databaseFile);
++    const migration = migrate(db);
++    const opened = db;
++    return {
++      layout,
++      db: opened,
++      migration,
++      close() {
++        if (opened.open) opened.close();
++        lock.release();
++      },
++    };
++  } catch (error) {
++    db?.close();
++    lock.release();
++    throw error;
++  }
++}
+diff --git a/apps/api/tests/app.test.ts b/apps/api/tests/app.test.ts
+new file mode 100644
+index 0000000..bab533e
+--- /dev/null
++++ b/apps/api/tests/app.test.ts
+@@ -0,0 +1,137 @@
++import { connect } from 'node:net';
++import { pino } from 'pino';
++import { afterEach, beforeEach, describe, expect, it } from 'vitest';
++import { buildApp } from '../src/app.js';
++import { ApiError } from '../src/errors.js';
++import { openStorage, type Storage } from '../src/storage.js';
++import { tempDir } from './helpers.js';
++
++let storage: Storage;
++let app: ReturnType<typeof buildApp>;
++let logged: string[];
++
++beforeEach(() => {
++  storage = openStorage(tempDir());
++  logged = [];
++  app = buildApp({ db: storage.db, logger: pino({ level: 'error' }, { write: (line: string) => void logged.push(line) }) });
++  // Routes that exist only here, to exercise the shared error handling.
++  app.post('/test/echo', { schema: { body: { type: 'object', additionalProperties: false, required: ['name'], properties: { name: { type: 'string' } } } } }, async (r) => r.body);
++  app.get('/test/crash', async () => { throw new Error('SELECT secret FROM /home/owner'); });
++  app.get('/test/conflict', async () => { throw new ApiError(409, 'VERSION_CONFLICT', 'Already exists'); });
++});
++
++afterEach(async () => {
++  await app.close();
++  storage.close();
++});
++
++const get = (url: string, headers: Record<string, string> = {}) => app.inject({ url, headers: { host: '127.0.0.1:4000', ...headers } });
++const post = (payload: string, type = 'application/json') =>
++  app.inject({ method: 'POST', url: '/test/echo', headers: { host: 'localhost', 'content-type': type }, payload });
++
++const raw = (url: URL, request: string) => new Promise<string>((resolve, reject) => {
++  let text = '';
++  const socket = connect(Number(url.port), url.hostname, () => socket.write(request));
++  socket.on('data', (d) => (text += d)).on('end', () => resolve(text)).on('error', reject);
++});
++
++describe('health', () => {
++  it('reports the database', async () => {
++    const response = await get('/v1/health');
++    expect(response.statusCode).toBe(200);
++    expect(response.json()).toEqual({ status: 'ok', service: 'cas-api', version: '0.1.0', uptimeSeconds: expect.any(Number), database: { ok: true, schemaVersion: 1 } });
++    expect(response.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
++    expect(response.headers['cache-control']).toBe('no-store');
++  });
++
++  it('answers 503 when the database cannot be read', async () => {
++    storage.db.close();
++    const response = await get('/v1/health');
++    expect(response.statusCode).toBe(503);
++    expect(response.json()).toMatchObject({ status: 'error', database: { ok: false, schemaVersion: null } });
++    expect(logged.join('')).toContain('database health check failed');
++  });
++});
++
++describe('local-only requests', () => {
++  it.each(['127.0.0.1', '127.0.0.1:4000', 'localhost:5173', '[::1]:4000'])('accepts Host %s', async (host) => {
++    expect((await get('/v1/health', { host })).statusCode).toBe(200);
++  });
++
++  it.each(['evil.example', '127.0.0.1.evil.example', 'localhost.evil.example:4000', '192.168.1.5'])('rejects Host "%s"', async (host) => {
++    const response = await get('/v1/health', { host });
++    expect(response.statusCode).toBe(403);
++    expect(response.json().error.code).toBe('HOST_NOT_ALLOWED');
++  });
++
++  it('rejects a request without Host', async () => {
++    const url = new URL(await app.listen({ host: '127.0.0.1', port: 0 }));
++    expect(await raw(url, 'GET /v1/health HTTP/1.0\r\n\r\n')).toMatch(/^HTTP\/1\.[01] 403 [\s\S]*HOST_NOT_ALLOWED/);
++  });
++
++  it('accepts local origins only, and sends no CORS headers', async () => {
++    const local = await get('/v1/health', { origin: 'http://localhost:5173' });
++    expect(local.statusCode).toBe(200);
++    expect(local.headers['access-control-allow-origin']).toBeUndefined();
++    for (const origin of ['https://evil.example', 'null', 'http://localhost.evil.example', 'file://']) {
++      expect((await get('/v1/health', { origin })).json().error.code).toBe('ORIGIN_NOT_ALLOWED');
++    }
++  });
++});
++
++describe('errors', () => {
++  const shape = (code: string) => ({ error: expect.objectContaining({ code, message: expect.any(String), requestId: expect.any(String) }) });
++
++  it.each([
++    ['/nope', 404, 'NOT_FOUND'],
++    ['/%c0', 400, 'BAD_REQUEST'],
++    ['/test/conflict', 409, 'VERSION_CONFLICT'],
++  ])('%s gives %i %s', async (url, status, code) => {
++    const response = await get(url);
++    expect(response.statusCode).toBe(status);
++    expect(response.json()).toEqual(shape(code));
++  });
++
++  it('reports schema failures with details and rejects unknown properties', async () => {
++    const missing = await post('{}');
++    expect(missing.statusCode).toBe(400);
++    expect(missing.json().error).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'body', message: expect.stringContaining('name') }] });
++    expect((await post('{"name":"a","extra":1}')).json().error.code).toBe('VALIDATION_FAILED');
++  });
++
++  it('rejects unknown query parameters', async () => {
++    expect((await get('/v1/health?bogus=1')).json().error.code).toBe('VALIDATION_FAILED');
++  });
++
++  it('applies headers and the Host check to errors raised before routing', async () => {
++    const bad = await get('/%c0');
++    expect(bad.headers['x-request-id']).toBe(bad.json().error.requestId);
++    expect(bad.headers['x-content-type-options']).toBe('nosniff');
++    expect((await get('/%c0', { host: 'evil.example' })).json().error.code).toBe('HOST_NOT_ALLOWED');
++  });
++
++  it.each([
++    ['{', 'application/json', 400, 'BAD_REQUEST'],
++    ['x', 'application/x-unknown', 415, 'UNSUPPORTED_MEDIA_TYPE'],
++    [`{"name":"${'a'.repeat(1_100_000)}"}`, 'application/json', 413, 'PAYLOAD_TOO_LARGE'],
++  ])('maps body errors (%#)', async (payload, type, status, code) => {
++    const response = await post(payload, type);
++    expect(response.statusCode).toBe(status);
++    expect(response.json()).toEqual(shape(code));
++  });
++
++  it('hides internal errors from the client and logs them', async () => {
++    const response = await get('/test/crash');
++    expect(response.statusCode).toBe(500);
++    expect(response.json()).toEqual(shape('INTERNAL_ERROR'));
++    expect(response.body).not.toContain('secret');
++    expect(logged.join('')).toContain('secret');
++  });
++
++  it('answers a malformed HTTP request in the same shape', async () => {
++    const url = new URL(await app.listen({ host: '127.0.0.1', port: 0 }));
++    const reply = await raw(url, 'NOT HTTP\r\n\r\n');
++    expect(reply).toMatch(/^HTTP\/1\.1 400 /);
++    expect(JSON.parse(reply.split('\r\n\r\n')[1]!)).toEqual(shape('BAD_REQUEST'));
++  });
++});
+diff --git a/apps/api/tests/config.test.ts b/apps/api/tests/config.test.ts
+new file mode 100644
+index 0000000..d8fed29
+--- /dev/null
++++ b/apps/api/tests/config.test.ts
+@@ -0,0 +1,67 @@
++import { symlinkSync } from 'node:fs';
++import { join } from 'node:path';
++import { fileURLToPath } from 'node:url';
++import { describe, expect, it } from 'vitest';
++import { loadConfig } from '../src/config.js';
++import { defaultDataDir, isInside } from '../src/paths.js';
++import { tempDir } from './helpers.js';
++
++const linux = (env: Record<string, string> = {}) => ({ platform: 'linux' as const, env, home: '/home/owner' });
++const windows = (env: Record<string, string> = {}) => ({ platform: 'win32' as const, env, home: 'C:\\Users\\owner' });
++
++describe('data directory', () => {
++  it('uses the platform convention', () => {
++    expect(defaultDataDir(linux())).toBe('/home/owner/.local/share/cas');
++    expect(defaultDataDir(linux({ XDG_DATA_HOME: '/data' }))).toBe('/data/cas');
++    expect(defaultDataDir(linux({ XDG_DATA_HOME: 'relative' }))).toBe('/home/owner/.local/share/cas');
++    expect(defaultDataDir(windows({ LOCALAPPDATA: 'D:\\Local' }))).toBe('D:\\Local\\CAS');
++    expect(defaultDataDir(windows())).toBe('C:\\Users\\owner\\AppData\\Local\\CAS');
++  });
++
++  it('compares paths as the platform does', () => {
++    expect(isInside('/repo', '/repo/data', 'linux')).toBe(true);
++    expect(isInside('/repo', '/repo-data', 'linux')).toBe(false);
++    expect(isInside('/repo', '/repo/..data', 'linux')).toBe(true);
++    expect(isInside('C:\\Repo', 'c:\\repo\\data', 'win32')).toBe(true);
++    expect(isInside('C:\\Repo', 'D:\\data', 'win32')).toBe(false);
++  });
++});
++
++describe('configuration', () => {
++  it('has local defaults', () => {
++    const config = loadConfig(linux());
++    expect(config).toMatchObject({ host: '127.0.0.1', port: 4000, logLevel: 'info' });
++  });
++
++  it('treats empty variables as unset and accepts overrides', () => {
++    expect(loadConfig(linux({ CAS_API_PORT: '', CAS_API_HOST: ' ' })).port).toBe(4000);
++    const data = tempDir();
++    expect(loadConfig({ ...linux({ CAS_API_HOST: '::1', CAS_API_PORT: '0', CAS_LOG_LEVEL: 'debug', CAS_DATA_DIR: data }), platform: process.platform }))
++      .toMatchObject({ host: '::1', port: 0, logLevel: 'debug' });
++  });
++
++  it.each(['0.0.0.0', '::', '192.168.1.5', 'localhost', 'example.com'])('refuses to listen on %s', (host) => {
++    expect(() => loadConfig(linux({ CAS_API_HOST: host }))).toThrow(/CAS_API_HOST/);
++  });
++
++  it.each(['-1', '65536', '40.5', '4e3', 'abc'])('rejects port %s', (port) => {
++    expect(() => loadConfig(linux({ CAS_API_PORT: port }))).toThrow(/CAS_API_PORT/);
++  });
++
++  it('rejects an unknown log level and a relative data directory', () => {
++    expect(() => loadConfig(linux({ CAS_LOG_LEVEL: 'loud' }))).toThrow(/CAS_LOG_LEVEL/);
++    expect(() => loadConfig(linux({ CAS_DATA_DIR: './data' }))).toThrow(/absolute/);
++    for (const path of ['\\cas', '\\\\server\\share\\cas', '\\\\?\\C:\\cas']) {
++      expect(() => loadConfig(windows({ CAS_DATA_DIR: path }))).toThrow(/absolute/);
++    }
++  });
++
++  it('rejects a data directory inside the repository, also through a link', () => {
++    const repository = fileURLToPath(new URL('../../..', import.meta.url));
++    const env = (CAS_DATA_DIR: string) => ({ platform: process.platform, env: { CAS_DATA_DIR }, home: tempDir() });
++    expect(() => loadConfig(env(join(repository, 'CAS_DATA')))).toThrow(/outside the source repository/);
++    const link = join(tempDir(), 'link');
++    symlinkSync(repository, link, 'junction');
++    expect(() => loadConfig(env(join(link, 'data')))).toThrow(/outside the source repository/);
++  });
++});
+diff --git a/apps/api/tests/database.test.ts b/apps/api/tests/database.test.ts
+new file mode 100644
+index 0000000..bee4d7e
+--- /dev/null
++++ b/apps/api/tests/database.test.ts
+@@ -0,0 +1,77 @@
++import { existsSync, readdirSync, writeFileSync } from 'node:fs';
++import { join } from 'node:path';
++import { describe, expect, it } from 'vitest';
++import { openDatabase } from '../src/db/database.js';
++import { migrate, MIGRATIONS } from '../src/db/migrations.js';
++import { openStorage } from '../src/storage.js';
++import { tempDir } from './helpers.js';
++
++const next = (sql: string) => [...MIGRATIONS, { version: MIGRATIONS.length + 1, name: 'extra', sql }];
++
++describe('storage', () => {
++  it('creates the layout and database, and migrates only once', () => {
++    const root = join(tempDir(), 'nested', 'cas data é');
++    const first = openStorage(root);
++    expect(first.migration).toEqual({ applied: [1], version: 1 });
++    expect(readdirSync(root).sort()).toEqual(['database', 'logs', 'projects', 'temp']);
++    expect(existsSync(first.layout.databaseFile)).toBe(true);
++    expect(first.db.pragma('journal_mode', { simple: true })).toBe('wal');
++    expect(first.db.pragma('foreign_keys', { simple: true })).toBe(1);
++    const created = first.db.prepare("SELECT value FROM app_meta WHERE key = 'created_at'").pluck().get();
++    first.close();
++    first.close();
++
++    const second = openStorage(root);
++    expect(second.migration).toEqual({ applied: [], version: 1 });
++    expect(second.db.prepare("SELECT value FROM app_meta WHERE key = 'created_at'").pluck().get()).toBe(created);
++    second.close();
++  });
++
++  it('allows one owner of a data directory at a time', () => {
++    const root = tempDir();
++    const first = openStorage(root);
++    expect(() => openStorage(root)).toThrow(/Another CAS process/);
++    // The refused attempt must not have released the first lock.
++    expect(() => openStorage(root)).toThrow(/Another CAS process/);
++    first.close();
++    openStorage(root).close();
++  });
++
++  it('refuses a file that is not a database and keeps it', () => {
++    const root = tempDir();
++    openStorage(root).close();
++    const file = join(root, 'database', 'cas.sqlite');
++    writeFileSync(file, 'this is not a database, do not overwrite me'.repeat(100));
++    expect(() => openStorage(root)).toThrow(/Cannot open database/);
++    expect(existsSync(file)).toBe(true);
++    // The lock was released by the failed start.
++    expect(() => openStorage(root)).toThrow(/Cannot open database/);
++  });
++});
++
++describe('migrations', () => {
++  const open = () => openDatabase(join(tempDir(), 'db.sqlite'));
++
++  it('rolls back a failing migration completely and can retry', () => {
++    const db = open();
++    migrate(db);
++    expect(() => migrate(db, next('CREATE TABLE half (id INTEGER); INSERT INTO missing VALUES (1);'))).toThrow(/missing/);
++    expect(db.prepare("SELECT count(*) FROM sqlite_master WHERE name = 'half'").pluck().get()).toBe(0);
++    expect(migrate(db, next('CREATE TABLE half (id INTEGER);'))).toEqual({ applied: [2], version: 2 });
++    db.close();
++  });
++
++  it('refuses a newer database and an edited migration', () => {
++    const db = open();
++    migrate(db, next('CREATE TABLE extra (id INTEGER);'));
++    expect(() => migrate(db)).toThrow(/newer than this CAS/);
++    expect(() => migrate(db, next('CREATE TABLE extra (id TEXT);'))).toThrow(/does not match/);
++    db.close();
++  });
++
++  it('refuses a gap in the version list', () => {
++    const db = open();
++    expect(() => migrate(db, [{ version: 2, name: 'x', sql: '' }])).toThrow(/1, 2, 3/);
++    db.close();
++  });
++});
+diff --git a/apps/api/tests/helpers.ts b/apps/api/tests/helpers.ts
+new file mode 100644
+index 0000000..e11f40c
+--- /dev/null
++++ b/apps/api/tests/helpers.ts
+@@ -0,0 +1,16 @@
++import { mkdtempSync, rmSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { afterEach } from 'vitest';
++
++const made: string[] = [];
++afterEach(() => {
++  for (const directory of made.splice(0)) rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
++});
++
++/** A directory removed after the test. */
++export function tempDir(): string {
++  const directory = mkdtempSync(join(tmpdir(), 'cas-api-'));
++  made.push(directory);
++  return directory;
++}
+diff --git a/apps/api/tests/process.test.ts b/apps/api/tests/process.test.ts
+new file mode 100644
+index 0000000..5d8c7c6
+--- /dev/null
++++ b/apps/api/tests/process.test.ts
+@@ -0,0 +1,148 @@
++/** Runs the built API as a real process. */
++import { spawn, type ChildProcess } from 'node:child_process';
++import { readFileSync } from 'node:fs';
++import { connect } from 'node:net';
++import { networkInterfaces } from 'node:os';
++import { join } from 'node:path';
++import { fileURLToPath } from 'node:url';
++import { afterEach, describe, expect, it } from 'vitest';
++import { tempDir } from './helpers.js';
++
++const script = (name: string) => fileURLToPath(new URL(`../dist/${name}.js`, import.meta.url));
++const children: ChildProcess[] = [];
++afterEach(async () => {
++  for (const child of children.splice(0)) await kill(child, 'SIGKILL');
++});
++
++interface Running {
++  child: ChildProcess;
++  exit: Promise<number | null>;
++  output(): string;
++}
++
++function run(name: string, env: Record<string, string>, nodeArgs: string[] = []): Running {
++  const child = spawn(process.execPath, [...nodeArgs, script(name)], { env: { ...process.env, CAS_API_PORT: '0', CAS_API_HOST: '', CAS_LOG_LEVEL: '', ...env } });
++  children.push(child);
++  let text = '';
++  child.stdout!.on('data', (d) => (text += d));
++  child.stderr!.on('data', (d) => (text += d));
++  return { child, exit: new Promise((resolve) => child.on('close', resolve)), output: () => text };
++}
++
++async function ready(server: Running): Promise<URL> {
++  for (let i = 0; i < 200; i++) {
++    const line = server.output().split('\n').find((l) => l.includes('CAS API ready'));
++    if (line) return new URL((JSON.parse(line) as { url: string }).url);
++    if (server.child.exitCode !== null) break;
++    await new Promise((r) => setTimeout(r, 50));
++  }
++  throw new Error(`API did not start: ${server.output()}`);
++}
++
++async function kill(child: ChildProcess, signal: NodeJS.Signals): Promise<void> {
++  if (child.exitCode !== null || child.signalCode !== null) return;
++  const closed = new Promise((resolve) => child.once('close', resolve));
++  child.kill(signal);
++  await closed;
++}
++
++const reachable = (host: string, port: number) => new Promise<boolean>((resolve) => {
++  const socket = connect({ host, port, timeout: 1000 });
++  const done = (value: boolean) => { socket.destroy(); resolve(value); };
++  socket.on('connect', () => done(true)).on('error', () => done(false)).on('timeout', () => done(false));
++});
++
++describe('API process', () => {
++  it('serves health on loopback only', async () => {
++    const server = run('main', { CAS_DATA_DIR: tempDir() });
++    const url = await ready(server);
++    expect(url.hostname).toBe('127.0.0.1');
++    expect(((await (await fetch(new URL('/v1/health', url))).json()) as { status: string }).status).toBe('ok');
++    const external = Object.values(networkInterfaces()).flat().filter((a) => a && !a.internal && a.family === 'IPv4');
++    for (const address of external) expect(await reachable(address!.address, Number(url.port))).toBe(false);
++  });
++
++  // Windows cannot deliver SIGTERM or SIGINT to a child: kill() ends it at once.
++  it.skipIf(process.platform === 'win32').each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)('stops cleanly on %s', async (signal) => {
++    const data = tempDir();
++    const server = run('main', { CAS_DATA_DIR: data });
++    await ready(server);
++    server.child.kill(signal);
++    expect(await server.exit).toBe(0);
++    expect(readFileSync(join(data, 'logs', 'api.log'), 'utf8')).toContain('CAS API stopped');
++  });
++
++  it.skipIf(process.platform === 'win32')('stops cleanly while a client holds a silent connection', async () => {
++    const data = tempDir();
++    const server = run('main', { CAS_DATA_DIR: data });
++    const url = await ready(server);
++    const socket = connect(Number(url.port), url.hostname);
++    socket.on('error', () => {});
++    await new Promise((resolve) => socket.once('connect', resolve));
++    server.child.kill('SIGTERM');
++    expect(await server.exit).toBe(0);
++    expect(readFileSync(join(data, 'logs', 'api.log'), 'utf8')).toContain('CAS API stopped');
++    socket.destroy();
++  });
++
++  it('writes a crash to the log file', async () => {
++    const data = tempDir();
++    const crash = 'data:text/javascript,process.on("newListener",(e)=>{if(e==="uncaughtException")setTimeout(()=>{throw new Error("boom-test")},50)})';
++    const server = run('main', { CAS_DATA_DIR: data }, ['--import', crash]);
++    expect(await server.exit).toBe(1);
++    expect(readFileSync(join(data, 'logs', 'api.log'), 'utf8')).toContain('boom-test');
++  });
++
++  it('keeps serving after its console pipe closes', async () => {
++    const server = run('main', { CAS_DATA_DIR: tempDir() });
++    const url = await ready(server);
++    server.child.stdout!.destroy();
++    for (let i = 0; i < 3; i++) {
++      expect((await fetch(new URL('/v1/health', url))).status).toBe(200);
++      await new Promise((resolve) => setTimeout(resolve, 100));
++    }
++    expect(server.child.exitCode).toBeNull();
++  });
++
++  it('refuses a second instance, then recovers after the first is killed', async () => {
++    const data = tempDir();
++    const first = run('main', { CAS_DATA_DIR: data });
++    await ready(first);
++
++    const second = run('main', { CAS_DATA_DIR: data });
++    expect(await second.exit).toBe(1);
++    expect(second.output()).toContain('Another CAS process');
++    const migrate = run('migrate', { CAS_DATA_DIR: data });
++    expect(await migrate.exit).toBe(1);
++
++    await kill(first.child, 'SIGKILL');
++    const third = run('main', { CAS_DATA_DIR: data });
++    await ready(third);
++  });
++
++  it('exits with a message on a busy port and releases the data directory', async () => {
++    const first = run('main', { CAS_DATA_DIR: tempDir() });
++    const url = await ready(first);
++    const data = tempDir();
++    const second = run('main', { CAS_DATA_DIR: data, CAS_API_PORT: url.port });
++    expect(await second.exit).toBe(1);
++    expect(second.output()).toContain('EADDRINUSE');
++    expect(await run('migrate', { CAS_DATA_DIR: data }).exit).toBe(0);
++  });
++
++  it('exits with a message on bad configuration', async () => {
++    const server = run('main', { CAS_API_HOST: '0.0.0.0', CAS_DATA_DIR: tempDir() });
++    expect(await server.exit).toBe(1);
++    expect(server.output()).toContain('CAS_API_HOST');
++  });
++
++  it('migrates from the command line, repeatably', async () => {
++    const data = tempDir();
++    const first = run('migrate', { CAS_DATA_DIR: data });
++    expect(await first.exit).toBe(0);
++    expect(first.output()).toContain('Applied migrations: 1');
++    const again = run('migrate', { CAS_DATA_DIR: data });
++    expect(await again.exit).toBe(0);
++    expect(again.output()).toContain('No pending migrations');
++  });
++});
+diff --git a/apps/api/tsconfig.build.json b/apps/api/tsconfig.build.json
+new file mode 100644
+index 0000000..077691c
+--- /dev/null
++++ b/apps/api/tsconfig.build.json
+@@ -0,0 +1,5 @@
++{
++  "extends": "./tsconfig.json",
++  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
++  "include": ["src"]
++}
+diff --git a/apps/api/tsconfig.json b/apps/api/tsconfig.json
+new file mode 100644
+index 0000000..823402f
+--- /dev/null
++++ b/apps/api/tsconfig.json
+@@ -0,0 +1,5 @@
++{
++  "extends": "../../tsconfig.base.json",
++  "compilerOptions": { "lib": ["ES2022"], "types": ["node"] },
++  "include": ["src", "tests"]
++}
+diff --git a/apps/api/vitest.config.ts b/apps/api/vitest.config.ts
+new file mode 100644
+index 0000000..20153e1
+--- /dev/null
++++ b/apps/api/vitest.config.ts
+@@ -0,0 +1,3 @@
++import { defineConfig } from 'vitest/config';
++
++export default defineConfig({ test: { include: ['tests/**/*.test.ts'], testTimeout: 20_000 } });
+diff --git a/apps/render-worker/README.md b/apps/render-worker/README.md
+index 068cc18..aa1c5ca 100644
+--- a/apps/render-worker/README.md
++++ b/apps/render-worker/README.md
+@@ -1,3 +1,3 @@
+ # CAS Render Worker
+ 
+-Isolated worker that consumes BullMQ jobs, mounts validated immutable packages, renders frames with Playwright/Chromium, encodes with FFmpeg, validates outputs and stores artifacts. Run non-root, resource-limited and without network egress.
++Planned (Phase 3D–3E, not implemented). A child process of the API that renders one job from an immutable, validated package with Playwright/Chromium, encodes with FFmpeg and validates the output. See [`docs/PHASE_3_PLAN.md`](../../docs/PHASE_3_PLAN.md).
+diff --git a/docs/API_CONTRACT.md b/docs/API_CONTRACT.md
+index 265f5ef..e1e6b58 100644
+--- a/docs/API_CONTRACT.md
++++ b/docs/API_CONTRACT.md
+@@ -1,14 +1,82 @@
+-# API Contract — Initial Draft
+-
+-| Method | Endpoint | Purpose |
+-|---|---|---|
+-| POST | `/v1/packages/import` | Upload and validate production ZIP |
+-| GET | `/v1/packages/:packageId` | Package metadata and validation report |
+-| POST | `/v1/projects` | Create project |
+-| GET | `/v1/projects/:projectId` | Read project and episode index |
+-| POST | `/v1/renders` | Create render job from package + profile |
+-| GET | `/v1/renders/:jobId` | Job status/progress/diagnostics |
+-| POST | `/v1/renders/:jobId/cancel` | Request cancellation |
+-| GET | `/v1/renders/:jobId/output` | Obtain signed output URL |
+-
+-All endpoints require authentication except local development health checks. Uploads are quarantined and validated before becoming available to rendering. Exact request/response schemas are to be added in Phase 1.
++# API Contract v1
++
++Base URL `http://127.0.0.1:4000`. JSON, UTF-8. **Only `GET /v1/health` is implemented (Phase 3A).** Everything under "Planned" is a draft that its subphase may refine.
++
++## Common rules
++- No authentication. The API listens on loopback only.
++- `Host` must be `127.0.0.1`, `localhost` or `[::1]`. An `Origin` header, if present, must be a local `http(s)` origin. No CORS headers are sent.
++- Responses have `x-request-id`. Errors from the HTTP layer itself (unparsable request: in the body only; unsupported `Expect`: a bare `417`) do not.
++- Unknown body properties and query parameters are errors.
++
++## Errors
++```ts
++{ error: { code: string; message: string; requestId: string; details?: { path: string; message: string }[] } }
++```
++| Status | Code |
++|---|---|
++| 400 | `BAD_REQUEST`, `VALIDATION_FAILED` |
++| 403 | `HOST_NOT_ALLOWED`, `ORIGIN_NOT_ALLOWED` |
++| 404 | `NOT_FOUND` |
++| 413 / 414 / 415 | `PAYLOAD_TOO_LARGE` / `URI_TOO_LONG` / `UNSUPPORTED_MEDIA_TYPE` |
++| 500 | `INTERNAL_ERROR` (no internal detail) |
++
++Clients should branch on `code`, not `message`.
++
++## Implemented
++
++### GET /v1/health
++`200` when the database is readable, otherwise `503`, both with:
++```ts
++{
++  status: 'ok' | 'error';
++  service: 'cas-api';
++  version: string;
++  uptimeSeconds: number;
++  database: { ok: boolean; schemaVersion: number | null };
++}
++```
++
++## Planned (not implemented)
++
++Shared types. IDs are server-generated strings; times are ISO 8601 UTC.
++```ts
++type Page<T> = { items: T[]; nextCursor: string | null };          // query: ?limit=1..100&cursor=
++type Project = { id: string; name: string; description: string; createdAt: string; updatedAt: string };
++type Episode = { id: string; projectId: string; number: number; title: string; description: string; createdAt: string; updatedAt: string };
++type Issue   = { code: string; severity: 'error' | 'warning'; file: string; pointer: string; message: string };
++type PackageRecord = {
++  id: string; episodeId: string; packageId: string; packageVersion: number; packageHash: string;
++  validatorVersion: string; title: string; fps: number; totalFrames: number; warnings: Issue[]; createdAt: string;
++};
++type AssetRecord = { id: string; type: 'svg' | 'image' | 'audio' | 'font'; path: string; bytes: number; sha256: string; license: string | null };
++type Job = {
++  id: string; packageRecordId: string;
++  status: 'pending' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
++  progress: { stage: 'prepare' | 'frames' | 'audio' | 'encode' | 'validate'; framesDone: number; framesTotal: number } | null;
++  attempt: number; cancelRequested: boolean;
++  error: { code: string; message: string } | null; warnings: string[];
++  createdAt: string; startedAt: string | null; finishedAt: string | null;
++};
++```
++
++| Phase | Method and path | Request | Success |
++|---|---|---|---|
++| 3B | `GET /v1/projects` | page query | `200 Page<Project>` |
++| 3B | `POST /v1/projects` | `{ name: 1..200, description?: 0..2000 }` | `201 Project` |
++| 3B | `GET /v1/projects/:projectId` | — | `200 Project & { episodes: Episode[] }` |
++| 3B | `PATCH /v1/projects/:projectId` | `{ name?, description? }`, at least one | `200 Project` |
++| 3B | `DELETE /v1/projects/:projectId` | — | `204`; `409` while a job is active |
++| 3B | `GET /v1/projects/:projectId/episodes` | page query | `200 Page<Episode>` |
++| 3B | `POST /v1/projects/:projectId/episodes` | `{ number: 1..9999, title: 1..200, description? }` | `201 Episode`; `409` number taken |
++| 3B | `GET`, `PATCH`, `DELETE /v1/episodes/:episodeId` | as for projects | `200`, `200`, `204` |
++| 3B | `POST /v1/packages/import?episodeId=` | ZIP body, `application/zip`, at most 200 MB (this route raises the 1 MB body limit) | `201 PackageRecord`; `200` if identical; `409` version conflict; `422 { error, report }` |
++| 3B | `GET /v1/episodes/:episodeId/packages` | page query | `200 Page<PackageRecord>` |
++| 3B | `GET /v1/packages/:packageRecordId` | — | `200 PackageRecord` |
++| 3B | `GET /v1/packages/:packageRecordId/assets` | page query | `200 Page<AssetRecord>` |
++| 3C | `POST /v1/renders` | `{ packageRecordId }` (profile comes from the package) | `202 Job` |
++| 3C | `GET /v1/renders` | page query, `status?`, `episodeId?` | `200 Page<Job>` |
++| 3C | `GET /v1/renders/:jobId` | — | `200 Job` |
++| 3C | `POST /v1/renders/:jobId/cancel` | — | `202 Job`; `409` if already finished |
++| 3E | `GET /v1/renders/:jobId/output` | `Range` supported | `200`/`206 video/mp4`; `409` if not completed |
++
++`:packageRecordId` replaces the draft's `:packageId`, because a manifest `packageId` repeats across versions. The output route streams the file: local use needs no signed URL.
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index e57f680..0a9d0c8 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -11,8 +11,8 @@ The browser application handles projects, episode/scene navigation, asset librar
+ ### C. Scene runtime — shared rendering package
+ A deterministic runtime reads validated scene data and mounts scene layers. A CAS-owned evaluator computes each frame (ADR-003). SVG/HTML/CSS are the default rendering primitives. The 2.5D stage uses depth planes, CSS perspective, transforms, parallax and lighting overlays.
+ 
+-### D. Render service — API + worker
+-The API accepts package uploads, validates them, stores immutable package versions, creates render jobs and reports status. BullMQ/Redis dispatches jobs. Workers run isolated Chromium/Playwright rendering, then FFmpeg encoding and audio muxing.
++### D. Local backend — API + worker (ADR-007)
++The API (`apps/api`) listens on loopback, keeps metadata in SQLite and files in a data directory outside the repository. Implemented so far: the foundation (Phase 3A). Import, the SQLite job queue and the Playwright/FFmpeg child-process worker are planned in [PHASE_3_PLAN.md](PHASE_3_PLAN.md).
+ 
+ ## 2. Recommended stack
+ 
+@@ -28,9 +28,9 @@ The API accepts package uploads, validates them, stores immutable package versio
+ | Preview/render browser | Playwright + pinned Chromium | Automated browser control and reproducible capture |
+ | Encoding | FFmpeg | H.264/AAC MP4 output and audio mixing |
+ | API | Node.js + TypeScript (Fastify recommended) | Typed upload, validation and job endpoints |
+-| Jobs | Redis + BullMQ | Durable asynchronous render queue |
+-| Metadata | PostgreSQL | Projects, package versions, jobs and audit records |
+-| Media storage | S3-compatible object storage (MinIO locally) | Assets, packages, frames and final outputs |
++| Jobs | SQLite-backed local queue (planned, 3C) | Persistent queue with no server |
++| Metadata | SQLite | Projects, package versions and jobs |
++| Media storage | Local filesystem | Assets, packages and final outputs |
+ | Monorepo | pnpm workspaces | Shared contracts/runtime across apps |
+ 
+ ## 3. 2.5D visual model
+@@ -45,7 +45,7 @@ Do not introduce Three.js in v1. Add it only if a specific requirement cannot be
+ 2. Reject path traversal, symlinks, oversized files, unsupported MIME/types and unexpected files.
+ 3. Validate manifest and all scene/character references against pinned JSON Schemas.
+ 4. Copy accepted package to immutable storage; create render job.
+-5. Worker loads package in a restricted container with no network access.
++5. Worker process loads the package; all browser network requests except package and runtime files are blocked.
+ 6. Playwright launches pinned Chromium and loads the local scene runtime.
+ 7. Runtime seeks to exact frame timestamps; capture frame sequence or supported frame stream.
+ 8. FFmpeg encodes video and mixes narration/music/SFX according to cues.
+@@ -57,10 +57,7 @@ Do not introduce Three.js in v1. Add it only if a specific requirement cannot be
+ - Never eval or import code from uploaded packages.
+ - No shell/Node/Python execution from package contents.
+ - Reject absolute paths, `..`, symlinks and archive bombs.
+-- Worker has CPU/memory/time limits, non-root user, read-only base filesystem and isolated temporary workspace.
+-- Disable outbound network in render workers.
+-- Keep API secrets server-side; use signed, expiring media URLs.
+-- Set per-user/project quotas and render concurrency limits.
++- Worker runs as the local user with time limits and an isolated temporary directory. Container-level isolation is deferred to remote operation.
+ - Pin browser, FFmpeg and runtime versions in deployment images.
+ - Record package hash, schema version, engine version and render profile for reproducibility.
+ 
+diff --git a/docs/DECISIONS/ADR-001-architecture.md b/docs/DECISIONS/ADR-001-architecture.md
+index 43f4b5d..d0f9f6c 100644
+--- a/docs/DECISIONS/ADR-001-architecture.md
++++ b/docs/DECISIONS/ADR-001-architecture.md
+@@ -3,6 +3,7 @@
+ - Status: Accepted as proposed baseline
+ - Date: 2026-12-26
+ - Amended: GSAP is replaced by a CAS-owned evaluator (ADR-003).
++- Amended: PostgreSQL, Redis/BullMQ and S3 are replaced by SQLite and the filesystem (ADR-007).
+ 
+ ## Context
+ CAS needs to turn Claude-authored creative packages into repeatable vertical videos while eventually offering a browser-based studio.
+diff --git a/docs/DECISIONS/ADR-007-local-backend.md b/docs/DECISIONS/ADR-007-local-backend.md
+new file mode 100644
+index 0000000..9240ca8
+--- /dev/null
++++ b/docs/DECISIONS/ADR-007-local-backend.md
+@@ -0,0 +1,24 @@
++# ADR-007: Local-first Backend
++
++- Status: Accepted for Phase 3 (owner's Phase 3 instructions, 2026-12-27)
++- Date: 2026-12-27
++- Supersedes: the PostgreSQL, Redis/BullMQ and S3 choices of ADR-001 and `ARCHITECTURE.md`
++
++## Context
++Phase 3 targets one owner on one Windows or Linux desktop (`MILESTONE_CLOSURE.md`). Server infrastructure would have to be installed and run for a single user.
++
++## Decision
++- Metadata and job state in SQLite, through `better-sqlite3`. Files on the local filesystem, never as BLOBs.
++- The render queue is a SQLite table (3C). The worker is a Node.js child process (3D).
++- Fastify, bound to loopback. Non-loopback addresses are refused because there is no authentication.
++- One process per data directory, enforced by an exclusive SQLite lock. Queue recovery in 3C relies on this: when the API starts, no earlier worker's job can be considered running by another API.
++- Application data lives outside the repository.
++
++### Why better-sqlite3
++`node:sqlite` needs no dependency, but Node 22, the minimum supported line, still prints an experimental warning for it. `better-sqlite3` is stable and ships Windows and Linux binaries, so no compiler is needed. All access is in `apps/api/src/db` and `storage.ts`, so switching later is contained. Its synchronous calls block the event loop; long work must not run in a query.
++
++## Consequences
++- No Docker, database server or network service is needed.
++- `.env.example` no longer lists database, Redis or S3 settings.
++- The data directory must be on a local disk: SQLite locking is unreliable on network shares.
++- Multi-user or remote operation needs a new ADR and security review.
+diff --git a/docs/PHASE_3_PLAN.md b/docs/PHASE_3_PLAN.md
+new file mode 100644
+index 0000000..57e60e6
+--- /dev/null
++++ b/docs/PHASE_3_PLAN.md
+@@ -0,0 +1,66 @@
++# Phase 3 Plan — Local Production Backend and Render Engine
++
++Status (2026-12-27): **3A implemented, awaiting owner acceptance. 3B–3F are design only.**
++
++## Audit summary (base commit `0b8c43c`)
++
++Present: Package 1.0 schemas and `validateDocuments`; `loadPackage` (asset size and SHA-256); `evaluate`, `mountScene`, `createPlayer`; the `@cas/audio` mixer; authoring library and CLI; Studio preview of one bundled sample.
++
++Missing before this phase: any API, database, storage, queue, worker or encoder. `apps/api` and `apps/render-worker` held only a README.
++
++### Gaps that shape the plan
++1. **The validator is incomplete.** No ZIP reading, ZIP safety, limits, SVG rules, PNG/WebP/WOFF2 signatures or `packageHash`/validation report (`PACKAGE_SPEC.md` sections 14–17). ADR-006 forbids uploads until these exist and are tested, so 3B builds them **before** the import route.
++2. Studio only opens the bundled sample. 3F needs a minimal production screen (projects, episodes, import, render, progress, download). The full UI stays in Phase 4.
++3. Golden pixels exist for linux-x64 only. Determinism is guaranteed within one render environment (`PACKAGE_SPEC.md` section 18), not between Windows and Linux.
++4. FFmpeg is neither bundled nor version-checked.
++5. No CI. Windows behaviour is untested.
++
++### Conflicts and how they are resolved (newest milestone decision wins)
++| Older text | Resolution |
++|---|---|
++| PostgreSQL, Redis/BullMQ, S3 (ADR-001, `ARCHITECTURE.md`, README) | SQLite and filesystem (ADR-007) |
++| "All endpoints require authentication" (old `API_CONTRACT.md`) | No authentication; loopback only, Host and Origin checks |
++| Trusted-input threat model (`MILESTONE_CLOSURE.md`) | The Phase 3 instructions still require safe ZIP import; 3B implements it |
++| Worker in a container without network (`SECURITY.md`, `ARCHITECTURE.md`) | No Docker. See 3D: browser requests are blocked, but this is not OS-level isolation |
++| GSAP (older project instructions) | CAS evaluator (ADR-003) |
++
++## Dependencies
++3A → 3B → 3C → 3D → 3E → 3F. Inside 3B: ZIP reader and validator first, then storage, then routes.
++
++## 3A — Backend foundation (done)
++`apps/api`: configuration, data layout, instance lock, SQLite with migrations, health route, error shape, logging, shutdown.
++
++## 3B — Projects, episodes, packages, assets
++- `@cas/contracts`: a Node-only entry with ZIP inspection (central directory and local header checks, limits on produced bytes), SVG allowlist, signatures, report and `validatorVersion`. This only enforces rules already in Package 1.0; no schema changes. Test each rejection with hostile fixtures.
++- Import: stream the upload to `temp/`, hash, validate, extract to a temporary folder, run `loadPackage`, rename into place, then insert rows in one transaction. A startup sweep removes folders with no row and reports rows with no folder.
++- Layout: `projects/<projectId>/{project.json, characters/, assets/, episodes/<episodeId>/{episode.json, packages/<version>/, renders/<jobId>/}}`. IDs in paths are server generated. SQLite is the authority; `project.json` and `episode.json` are exports rewritten after each change.
++- Package versions are immutable and unique per episode. Same `packageHash` again returns the existing record; the same version with other bytes is a conflict.
++- Assets stay inside their package version. The asset table is an index by SHA-256. `characters/` and `assets/` are reserved for the Phase 4 library; 3B does not copy files into them.
++
++## 3C — Render queue
++- Table `render_jobs`: status, progress, attempt, cancel flag, worker token, heartbeat, error code, timestamps.
++- `pending` = created, not yet checked; `queued` = ready. Then `running` → `completed` | `failed` | `cancelled`. A queued job cancels at once; a running one through the flag.
++- One worker by default. A claim is a single conditional update. Every worker write carries its token, so a stale worker cannot change a job.
++- Recovery at startup: `running` jobs go back to `queued` if attempts remain (default 2), else `failed`; partial output is removed. A worker exits when its parent's IPC channel closes. A missed heartbeat while the API runs kills the child and applies the same rule.
++- Only infrastructure failures retry. Invalid input fails at once.
++
++## 3D — Render worker
++- `apps/render-worker`, forked by the API, talking over IPC. Only the parent writes the database.
++- Playwright stays pinned at 1.63.0, the version the Phase 2 tests use.
++- Bundle the existing runtime with esbuild; serve it and the package from intercepted requests; abort every other request. No package script is run.
++- Mount with `mountScene`; for each global frame call `evaluate` and `render`, then screenshot. No playback controller or wall clock.
++- Reuse the flags of the Phase 2 harness (`--force-color-profile=srgb --disable-gpu --disable-partial-raster`): partial raster made pixels depend on seek history.
++- Determinism test: same frames in order, shuffled and in a fresh browser.
++
++## 3E — Encode and mux
++- Audio: `buildTimeline` and `createMixer` in Node write the finished PCM; FFmpeg only encodes it. Record clipped samples.
++- Video: PNG frames to `libx264`, `yuv420p`, BT.709 matrix and tags, CRF from the render profile; AAC at the profile bitrate, 48 kHz stereo.
++- Disk: stream frames into FFmpeg instead of keeping a PNG sequence, if measurement confirms this is as reliable.
++- FFmpeg is found on `PATH` or by setting, started with an argument array, version recorded. `libx264` makes such a build GPL; review before redistributing one.
++- Validate with `ffprobe` (size, FPS, frame count, codecs, color tags, streams) and a full decode. Rename to the final name only after that. AAC priming affects the reported duration, so set the tolerance from measurement.
++
++## 3F — End to end
++Minimal Studio screen through the Vite proxy (or static build served by the API), the existing `cas-first-horror` zipped by a maintainer script, restart and cancellation tests, local usage guide.
++
++## Open questions for the owner
++None block 3B. Windows verification needs either a Windows CI runner or a manual run by the owner.
+diff --git a/docs/REPOSITORY_STRUCTURE.md b/docs/REPOSITORY_STRUCTURE.md
+index f58cab8..39c75f6 100644
+--- a/docs/REPOSITORY_STRUCTURE.md
++++ b/docs/REPOSITORY_STRUCTURE.md
+@@ -4,8 +4,8 @@
+ animator-studio/
+ ├── apps/
+ │   ├── studio/                 # React + TypeScript + Vite web app
+-│   ├── api/                    # Node API: auth, import, projects, render jobs
+-│   └── render-worker/          # Isolated Playwright + FFmpeg worker
++│   ├── api/                    # Local Fastify API (SQLite, filesystem)
++│   └── render-worker/          # Playwright + FFmpeg child process (planned)
+ ├── packages/
+ │   ├── audio/                  # WAV reader and deterministic mixer (no DOM, no dependencies)
+ │   ├── contracts/              # JSON Schemas, TS types, package validation
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index de4f133..20af5eb 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -35,6 +35,8 @@ Status updated: 2026-12-27. Phase closure is recorded in [MILESTONE_CLOSURE.md](
+ - [x] Audio Engine A0–A7 accepted and closed by owner
+ 
+ ## Phase 3 — Local Production Backend & Render Engine
++Plan and status: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). 3A (backend foundation) is implemented, awaiting owner acceptance. The items below are still open.
++
+ - [ ] Local API for projects, episodes, packages and render jobs
+ - [ ] Persistent project and asset storage
+ - [ ] Render queue and job lifecycle
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index b03e6e1..1f1b313 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -8,6 +8,31 @@ importers:
+ 
+   .: {}
+ 
++  apps/api:
++    dependencies:
++      better-sqlite3:
++        specifier: 13.2.0
++        version: 13.2.0
++      fastify:
++        specifier: 5.12.10
++        version: 5.12.10
++      pino:
++        specifier: 10.4.0
++        version: 10.4.0
++    devDependencies:
++      '@types/better-sqlite3':
++        specifier: 9.6.0
++        version: 9.6.0
++      '@types/node':
++        specifier: 22.20.8
++        version: 22.20.8
++      typescript:
++        specifier: 5.9.3
++        version: 5.9.3
++      vitest:
++        specifier: 3.2.7
++        version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)
++
+   apps/authoring-cli:
+     dependencies:
+       '@cas/audio':
+@@ -478,6 +503,27 @@ packages:
+     cpu: [x64]
+     os: [win32]
+ 
++  '@fastify/ajv-compiler@4.0.9':
++    resolution: {integrity: sha512-r7l+tGli5qCwRda9RUxpm97PweKFAQQtSNjqSPaArN6Jhz0iEm1K1Gd+e07WeccEqZtR3UpYS3sQ4kA4U0UBrQ==}
++
++  '@fastify/deepmerge@3.2.4':
++    resolution: {integrity: sha512-kc8GQq5gX9RRhw0rov3DMrN8wS8yRlxJRdDzsYwwdBV/wazuVgc/1K7CKL90tlvu3RlHan6Y0R0aE3nJtBz2eQ==}
++
++  '@fastify/error@4.3.0':
++    resolution: {integrity: sha512-mtIdc4R7HnUMOuUDQgnJkEF+Omr2p3JrSSJ44+RME/eAQ5TqdDy5MvXAjze/RyVHhJckuJKkXnMhKfPmFMKqyA==}
++
++  '@fastify/fast-json-stringify-compiler@5.2.0':
++    resolution: {integrity: sha512-LPTVA0w4oPITWHAvox9NgI1rDSrjUnjxX6QN5MCb9FY+HqvDsUmgLucbj9eQakqC8lYwO7UgkDPHEQLJNl9vtg==}
++
++  '@fastify/forwarded@3.1.2':
++    resolution: {integrity: sha512-89WiRG+hW3VQSfCwg4Hb8b43PeyEX15K5+lEfsZ4EUth/FyOjS/lv8HsVuswUNXWiSnxMGNouE/fq/0w3VumHQ==}
++
++  '@fastify/merge-json-schemas@0.2.2':
++    resolution: {integrity: sha512-d/gx9sRbUCVgGRGzma46wLcwiY8noTqO2Nmjg/vbTARxHRE5bdh5PIL8s97Lt1X7ScRWRW52eVYxwIoPwIdVUA==}
++
++  '@fastify/proxy-addr@5.1.3':
++    resolution: {integrity: sha512-ptgIgB+abBNTs5lsKNvFaKMCauPaTOE6ZIjxJr3FxCLehmYQQKYGg4srwwNICR9QQlFrYw59jWAo+i9GalVCaw==}
++
+   '@jridgewell/gen-mapping@0.3.13':
+     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
+ 
+@@ -500,6 +546,9 @@ packages:
+   '@oxc-project/types@0.164.0':
+     resolution: {integrity: sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g==}
+ 
++  '@pinojs/redact@0.4.0':
++    resolution: {integrity: sha512-k2ENnmBugE/rzQfEcdWHcCY+/FM3VLzH9cYEsbdsoqrvzAKRhUZeRNhAZvB8OitQJ1TBed3yqWtdjzS6wJKBwg==}
++
+   '@rolldown/binding-android-arm-eabi@1.6.0':
+     resolution: {integrity: sha512-YMjMgmqf/nk+tzo2uKPmggduG4Ep9PU55Q9neFpo1b22ptLEl0+Ojww4pPh9uFaI7En7ylfX/RUh9WU6RBGq6w==}
+     engines: {node: ^20.19.0 || >=22.12.0}
+@@ -817,6 +866,9 @@ packages:
+     peerDependencies:
+       vite: ^5.2.0 || ^6 || ^7 || ^8
+ 
++  '@types/better-sqlite3@9.6.0':
++    resolution: {integrity: sha512-ZEEwBSgMu7GYJOynoagg5X9JbxfL6dTJDsgViJIqh67jV44kyOr9RXfmFjLK5rzC4MWssP06t9hu/JwGDnUbCg==}
++
+   '@types/chai@5.2.3':
+     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
+ 
+@@ -888,6 +940,17 @@ packages:
+   '@vitest/utils@3.2.7':
+     resolution: {integrity: sha512-x6BDOd7dyo3PFLY3I9/HJ25X/6OurhGXk2/B9gOZNPF7XDVjeBK4k01lQE5uvDpbuheErh91qYuE1E2OEjK3Rw==}
+ 
++  abstract-logging@2.0.1:
++    resolution: {integrity: sha512-2BjRTZxTPvheOvGbBslFSYOUkr+SjPtOnrLP33f+VIWLzezQpZcqVg7ja3L4dBXmzzgwT+a029jRx5PCi3JuiA==}
++
++  ajv-formats@3.0.1:
++    resolution: {integrity: sha512-8iUql50EUR+uUcdRQ3HDqa6EVyo3docL8g5WJ3FNcWmu62IbkGUue/pEyLBW8VGKKucTPgqeks4fIU1DA4yowQ==}
++    peerDependencies:
++      ajv: ^8.0.0
++    peerDependenciesMeta:
++      ajv:
++        optional: true
++
+   ajv@8.21.0:
+     resolution: {integrity: sha512-Eyl0v5TPG03C86vR1zCZ0FWzVkgnLBKhjRcw9UgatB4nKgQtjdyJkfz2ZZtELcr8Mi/8hYgaHs8dDN5vRkwgTA==}
+ 
+@@ -898,6 +961,17 @@ packages:
+     resolution: {integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==}
+     engines: {node: '>=12'}
+ 
++  atomic-sleep@1.0.0:
++    resolution: {integrity: sha512-kNOjDqAh7px0XWNI+4QbzoiR/nTkHAWNud2uvnJquD1/x5a7EQZMJT0AczqK0Qn67oY/TTQ1LbUKajZpp3I9tQ==}
++    engines: {node: '>=8.0.0'}
++
++  avvio@9.3.1:
++    resolution: {integrity: sha512-QyTKW61/qlba+cUQBm/sT9X8lri4UdomqSDwCnrnj1IvLVDRRiXRkz4CgBRWB+/cmfC7SK5WQc8T1vSdGvaUcQ==}
++
++  better-sqlite3@13.2.0:
++    resolution: {integrity: sha512-Z8Q/9x/uNyKxA1v4FNodyItRVRw1TeKBrmj32JhxhR0ceNcBY+wMobt/Bv7M7TzwPAXjnZRtNaEsATnUZSKWZQ==}
++    engines: {node: '>=22'}
++
+   brotli@2.2.0:
+     resolution: {integrity: sha512-rgAdFn9g2B2bY1zSaojrjamA6aa7zrt8iFfGr4rziJv6aCg2CT5beDXo15vXv+tM3qRI6kiOPfZOUtfaLCK/8w==}
+ 
+@@ -913,6 +987,10 @@ packages:
+     resolution: {integrity: sha512-PAJdDJusoxnwm1VwW07VWwUN1sl7smmC3OKggvndJFadxxDRyFJBX/ggnu/KE4kQAB7a3Dp8f/YXC1FlUprWmA==}
+     engines: {node: '>= 16'}
+ 
++  cookie@2.0.2:
++    resolution: {integrity: sha512-SL0cVuEdETEp7pN0FuZb01toc3vnODEfVUCooxG1SJN0yIirh7JMb9X9bvfCFf0vzzbT68RdbKDHYTiWy7a7iw==}
++    engines: {node: '>=22'}
++
+   csstype@3.2.4:
+     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
+ 
+@@ -929,6 +1007,10 @@ packages:
+     resolution: {integrity: sha512-h5k/5U50IJJFpzfL6nO9jaaumfjO/f2NjK/oYB2Djzm4p9L+3T9qWpZqZ2hAbLPuuYq9wrU08WQyBTL5GbPk5Q==}
+     engines: {node: '>=6'}
+ 
++  dequal@2.0.3:
++    resolution: {integrity: sha512-0je+qPKHEMohvfRTCEo3CrPG6cAzAYgmzKyxRiYSSDkS6eGJdyVJm7WaYA5ECaAD9wLB2T4EEeymA5aFVcYXCA==}
++    engines: {node: '>=6'}
++
+   detect-libc@2.1.2:
+     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
+     engines: {node: '>=8'}
+@@ -957,12 +1039,30 @@ packages:
+     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
+     engines: {node: '>=12.0.0'}
+ 
++  fast-decode-uri-component@1.0.1:
++    resolution: {integrity: sha512-WKgKWg5eUxvRZGwW8FvfbaH7AXSh2cL+3j5fMGzUMCxWBJ3dV3a7Wz8y2f/uQ0e3B6WmodD3oS54jTQ9HVTIIg==}
++
+   fast-deep-equal@3.1.5:
+     resolution: {integrity: sha512-FtbypQDYF6ec2oKHa0VSv9i/6OLyorn5YhL0q72e4VVu8Inec6UaCbRBhvEVluXXr6JO3Y/612ajh9VnS1N2wQ==}
+ 
++  fast-json-stringify@7.4.2:
++    resolution: {integrity: sha512-8ny81GoeOLzhwDjwZ2i8yvjpVvWRgKwYufeOU4oUV9vucQWIq5w3EXL/Ey13uTecitDmjowZvetJchlA0oelyw==}
++
++  fast-querystring@1.1.2:
++    resolution: {integrity: sha512-g6KuKWmFXc0fID8WWH0jit4g0AGBoJhCkJMb1RmbsSEUNvQ+ZC8D6CUZ+GtF8nMzSPXnhiePyyqqipzNNEnHjg==}
++
+   fast-uri@3.1.9:
+     resolution: {integrity: sha512-hS/0Wt3Ya043oKXs0sIxrMpKQITXhMLIrVAKKXi4gozGC9v7YRWVnXIZzjNPTO02M9BdxLCWqK1yRXgNziVyJQ==}
+ 
++  fast-uri@4.2.4:
++    resolution: {integrity: sha512-ARrctoImibWG27hlPe0Gc93d6HwZBYipqd9QhnXyYzS101vKmqx2J/1R8kzhnnYTph0umtJqu9rqIuYtVDaAOg==}
++
++  fastify@5.12.10:
++    resolution: {integrity: sha512-ieKIElsU4FcDj/7IQ9y3WivB9MKY7z5c7g3MkKysqb+kW2aG5cQ9SPTY8DD7sM8uqWq1/PidFT/6GczhUZaaMg==}
++
++  fastq@1.20.5:
++    resolution: {integrity: sha512-+dv5giXJKX0KDuv811PTv40wzmuwvan6gane0VJdtiThfHRFUzPIKp+Q9e1kT/oanUDCgj7ppIp8X2E2JWt8KQ==}
++
+   fdir@6.5.0:
+     resolution: {integrity: sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==}
+     engines: {node: '>=12.0.0'}
+@@ -972,6 +1072,10 @@ packages:
+       picomatch:
+         optional: true
+ 
++  find-my-way@9.11.0:
++    resolution: {integrity: sha512-2MftcOVXCs5YII+tXUdSK706AB409+18hNDeQ40caMsruZKs4VEONIea5VykWaeU/0Ajvgzgk2HzlSo3ksBo2Q==}
++    engines: {node: '>=20'}
++
+   fsevents@2.3.3:
+     resolution: {integrity: sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw==}
+     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
+@@ -980,6 +1084,10 @@ packages:
+   graceful-fs@4.2.12:
+     resolution: {integrity: sha512-iuyGF2E4oafQfPsRrG2wtY2ILupMhvtdrhzrxB+0VcjsPpSPttpfYdjnGFGsTi5MaJFjI1jOKHPQ6UTbTj9TAw==}
+ 
++  ipaddr.js@2.5.0:
++    resolution: {integrity: sha512-aq+t5NAc+cS6rZQQVWC2x98CPqGtKKTMDd4Gaodv0wShnItdKg/51djkGJ1hqH+Oy0ivDftCbSLCQob8zso01w==}
++    engines: {node: '>= 10'}
++
+   is-extglob@2.1.1:
+     resolution: {integrity: sha512-SbKbANkN603Vi4jEZv49LeVJMn4yGwsbzZworEoyEiutsN3nJYdbO36zfhGJ6QEDpOZIFkDtnq5JRxmvl3jsoQ==}
+     engines: {node: '>=0.10.0'}
+@@ -999,6 +1107,9 @@ packages:
+     resolution: {integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==}
+     hasBin: true
+ 
++  json-schema-ref-resolver@3.0.1:
++    resolution: {integrity: sha512-w+HwgljXpVwZ3IidoUR1qPZxSOQ+NRQWuVe6a5pe8XbHsNZE4UAwVPUvzZagn7yBKbJtt6UJnRFYbNTRPZI45Q==}
++
+   json-schema-to-typescript@15.0.4:
+     resolution: {integrity: sha512-Su9oK8DR4xCmDsLlyvadkXzX6+GGXJpbhwoLtOGArAG61dvbW4YQmSEno2y66ahpIdmLMg6YUf/QHLgiwvkrHQ==}
+     engines: {node: '>=16.0.0'}
+@@ -1007,6 +1118,9 @@ packages:
+   json-schema-traverse@1.0.0:
+     resolution: {integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug==}
+ 
++  light-my-request@6.8.4:
++    resolution: {integrity: sha512-As7TK6TLedSWqXyRhISJw2BHXYFsxI7CzmuX2nyJYsh3S7GRoVg/zXpAMbl4SY3Masq8wE/Y0n7a5SSpiNqFAQ==}
++
+   lightningcss-android-arm64@1.33.0:
+     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
+     engines: {node: '>= 12.0.0'}
+@@ -1106,6 +1220,14 @@ packages:
+     cpu: [x64, arm64]
+     os: [win32]
+ 
++  node-addon-api@8.9.2:
++    resolution: {integrity: sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg==}
++    engines: {node: ^18 || ^20 || >= 21}
++
++  on-exit-leak-free@2.1.2:
++    resolution: {integrity: sha512-0eJJY6hXLGf1udHwfNftBqH+g73EU4B504nZeKpz1sYRKafAghwxEJunB2O7rDZkL4PGfsMVnTXZ2EjibbqcsA==}
++    engines: {node: '>=14.0.0'}
++
+   pathe@2.0.3:
+     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
+ 
+@@ -1120,6 +1242,16 @@ packages:
+     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
+     engines: {node: '>=12'}
+ 
++  pino-abstract-transport@3.0.0:
++    resolution: {integrity: sha512-wlfUczU+n7Hy/Ha5j9a/gZNy7We5+cXp8YL+X+PG8S0KXxw7n/JXA3c46Y0zQznIJ83URJiwy7Lh56WLokNuxg==}
++
++  pino-std-serializers@7.1.0:
++    resolution: {integrity: sha512-BndPH67/JxGExRgiX1dX0w1FvZck5Wa4aal9198SrRhZjH3GxKQUKIBnYJTdj2HDN3UQAS06HlfcSbQj2OHmaw==}
++
++  pino@10.4.0:
++    resolution: {integrity: sha512-bk1ZMTwG/Vymx+zPoa28MhNzucFvXJWp3csrSuxuHPSMeUettaCoQ5Jvg07mtC4JGNpcfTwz41oVCnNgBK9+vA==}
++    hasBin: true
++
+   playwright-core@1.63.0:
+     resolution: {integrity: sha512-rYCsBF/M5HjUch52bbtVONEFjv6Xu8sm8h72dNlR5bzIE1fvC/bxgspzkjSfU+MweEMmPM8KJebG6nnyxo5mCg==}
+     engines: {node: '>=20'}
+@@ -1139,6 +1271,12 @@ packages:
+     engines: {node: '>=14'}
+     hasBin: true
+ 
++  process-warning@5.1.1:
++    resolution: {integrity: sha512-oCkNVj4OKnKEcocVBcDfiIugN1/cE6rgfT3nCtzeqZPA8+rIxMaQ0xXzIkGP8Gj2qUaP1UR7uhJ1VD8lUCpzCg==}
++
++  quick-format-unescaped@4.0.4:
++    resolution: {integrity: sha512-tYC1Q1hgyRuHgloV/YXs2w15unPVh8qfu/qCTfhTYamaw7fyhumKa2yGpdSo87vY32rIclj+4fWYQXUMs9EHvg==}
++
+   react-dom@19.3.1:
+     resolution: {integrity: sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==}
+     peerDependencies:
+@@ -1148,10 +1286,24 @@ packages:
+     resolution: {integrity: sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==}
+     engines: {node: '>=0.10.0'}
+ 
++  real-require@1.0.0:
++    resolution: {integrity: sha512-P4nbQYQfePJxRSmY+v/KINxVucm4NF3p3s7pJveMTtom52FR4YGltUQLB8idDXwDDWW+eYrWDFbuzUnjoWHF7g==}
++
+   require-from-string@2.0.2:
+     resolution: {integrity: sha512-Xf0nWe6RseziFMu+Ap9biiUbmplq6S9/p+7w7YXP/JBHhrUDDUhwa+vANyubuqfZWTveU//DYVGsDG7RKL/vEw==}
+     engines: {node: '>=0.10.0'}
+ 
++  ret@0.5.1:
++    resolution: {integrity: sha512-Z/nyvABwcRnRD2mMP7Kz6G1dFZZqX1mNErOnxF42OCQKE07b9k9hK9SQxHL3LFEZUdzQaLM4dId1E/E6Vm4WhA==}
++    engines: {node: '>=10'}
++
++  reusify@1.1.0:
++    resolution: {integrity: sha512-g6QUff04oZpHs0eG5p83rFLhHeV00ug/Yf9nZM6fLeUrPguBTkTQOdpAWWspMh55TZfVQDPaN3NQJfbVRAxdIw==}
++    engines: {iojs: '>=1.0.0', node: '>=0.10.0'}
++
++  rfdc@1.4.1:
++    resolution: {integrity: sha512-q1b3N5QkRUWUl7iyylaaj3kOpIT0N2i9MqIEQXP73GVsN9cw3fdx8X63cEmWhJGi2PPCF23Ijp7ktmd39rawIA==}
++
+   rolldown@1.6.0:
+     resolution: {integrity: sha512-H0C5vEUKNnSf+RE2ZAx4VHMOX8taWVXwTaQTXVvluKxJyew/IBeyK+WzAIobk4CkV7RGkxb43SVnggpsk4O3MQ==}
+     engines: {node: ^20.19.0 || >=22.12.0}
+@@ -1162,16 +1314,42 @@ packages:
+     engines: {node: '>=18.0.0', npm: '>=8.0.0'}
+     hasBin: true
+ 
++  safe-regex2@5.1.2:
++    resolution: {integrity: sha512-tAtCGFPPP02VroDVzp4daGi6bC7jWG+41D47GKf18FeH/ubvKQHT9VmhAkvtjNOmJwqtApzWeUpEhkyEYULvmw==}
++    hasBin: true
++
++  safe-stable-stringify@2.5.0:
++    resolution: {integrity: sha512-b3rppTKm9T+PsVCBEOUR46GWI7fdOs00VKZ1+9c1EWDaDMvjQc6tUwuFyIprgGgTcWoVHSKrU8H31ZHA2e0RHA==}
++    engines: {node: '>=10'}
++
+   scheduler@0.28.0:
+     resolution: {integrity: sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==}
+ 
++  secure-json-parse@4.1.1:
++    resolution: {integrity: sha512-lnd81MQEZKjhW/Gd2TQqdd4XP6QYNdDW/EP+I7nTrFHP9y2LmaGPIHk9xsnzcOiEr1c39c/e84xFgGviQKBTRw==}
++
++  semver@7.8.6:
++    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
++    engines: {node: '>=10'}
++    hasBin: true
++
++  set-cookie-parser@4.1.1:
++    resolution: {integrity: sha512-Dv451Ojnrp3T2akfqOlX2bAwMJRR76ZHGzg/M14/7N9s1/46yc+afuWkBf0X6Tm1mBxk9WnnojBmizuNHNS82g==}
++
+   siginfo@2.0.0:
+     resolution: {integrity: sha512-ybx0WO1/8bSBLEWXZvEd7gMW3Sn3JFlW3TvX1nREbDLRNQNaeNN8WK0meBwPdAaOI7TtRRRJn/Es1zhrrCHu7g==}
+ 
++  sonic-boom@4.2.1:
++    resolution: {integrity: sha512-w6AxtubXa2wTXAUsZMMWERrsIRAdrK0Sc+FUytWvYAhBJLyuI4llrMIC1DtlNSdI99EI86KZum2MMq3EAZlF9Q==}
++
+   source-map-js@1.3.0:
+     resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==}
+     engines: {node: '>=6.0.0'}
+ 
++  split2@4.2.0:
++    resolution: {integrity: sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg==}
++    engines: {node: '>= 10.x'}
++
+   stackback@0.0.2:
+     resolution: {integrity: sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==}
+ 
+@@ -1188,6 +1366,10 @@ packages:
+     resolution: {integrity: sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==}
+     engines: {node: '>=6'}
+ 
++  thread-stream@4.2.1:
++    resolution: {integrity: sha512-Stg6edJXC/6/xqGwSXwFokrUhChJ18amEjpKH89WrQQ0oVFDF+pUUcTpiwWhFUrE89Vf16FBOlwhaw+lescxMQ==}
++    engines: {node: '>=20'}
++
+   tinybench@2.9.0:
+     resolution: {integrity: sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==}
+ 
+@@ -1210,6 +1392,10 @@ packages:
+     resolution: {integrity: sha512-u8KszXvGfU68hVcZpRHKG28T0krMuv2G5nDhiHaMLen/gIuFEgIJhaJuO69qjnXg5paSrbPMFfx3brNuN8eVSg==}
+     engines: {node: '>=14.0.0'}
+ 
++  toad-cache@3.7.4:
++    resolution: {integrity: sha512-m1TdR/rvT7kgGJZhspNtXdsdYk0fddFpJJFlG5s+UkPFo6lkLoZ3YLOaovPYjq1R75NP5JfeTlSHaOsE09peCg==}
++    engines: {node: '>=20'}
++
+   typescript@5.9.3:
+     resolution: {integrity: sha512-jl1vZzPDinLr9eUt3J/t7V6FgNEw9QjvBPdysz9KfQDD41fQrC2Y4vKQdiaUpFT4bXlb1RHhLpp8wtm6M5TgSw==}
+     engines: {node: '>=14.17'}
+@@ -1503,6 +1689,31 @@ snapshots:
+   '@esbuild/win32-x64@0.28.2':
+     optional: true
+ 
++  '@fastify/ajv-compiler@4.0.9':
++    dependencies:
++      ajv: 8.21.0
++      ajv-formats: 3.0.1(ajv@8.21.0)
++      fast-uri: 4.2.4
++
++  '@fastify/deepmerge@3.2.4': {}
++
++  '@fastify/error@4.3.0': {}
++
++  '@fastify/fast-json-stringify-compiler@5.2.0':
++    dependencies:
++      fast-json-stringify: 7.4.2
++
++  '@fastify/forwarded@3.1.2': {}
++
++  '@fastify/merge-json-schemas@0.2.2':
++    dependencies:
++      dequal: 2.0.3
++
++  '@fastify/proxy-addr@5.1.3':
++    dependencies:
++      '@fastify/forwarded': 3.1.2
++      ipaddr.js: 2.5.0
++
+   '@jridgewell/gen-mapping@0.3.13':
+     dependencies:
+       '@jridgewell/sourcemap-codec': 1.6.0
+@@ -1526,6 +1737,8 @@ snapshots:
+ 
+   '@oxc-project/types@0.164.0': {}
+ 
++  '@pinojs/redact@0.4.0': {}
++
+   '@rolldown/binding-android-arm-eabi@1.6.0':
+     optional: true
+ 
+@@ -1724,6 +1937,10 @@ snapshots:
+       tailwindcss: 4.3.5
+       vite: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)(jiti@2.7.0)
+ 
++  '@types/better-sqlite3@9.6.0':
++    dependencies:
++      '@types/node': 22.20.8
++
+   '@types/chai@5.2.3':
+     dependencies:
+       '@types/deep-eql': 4.0.2
+@@ -1796,6 +2013,12 @@ snapshots:
+       loupe: 3.2.1
+       tinyrainbow: 2.0.0
+ 
++  abstract-logging@2.0.1: {}
++
++  ajv-formats@3.0.1(ajv@8.21.0):
++    optionalDependencies:
++      ajv: 8.21.0
++
+   ajv@8.21.0:
+     dependencies:
+       fast-deep-equal: 3.1.5
+@@ -1807,6 +2030,17 @@ snapshots:
+ 
+   assertion-error@2.0.1: {}
+ 
++  atomic-sleep@1.0.0: {}
++
++  avvio@9.3.1:
++    dependencies:
++      '@fastify/error': 4.3.0
++      fastq: 1.20.5
++
++  better-sqlite3@13.2.0:
++    dependencies:
++      node-addon-api: 8.9.2
++
+   brotli@2.2.0: {}
+ 
+   cac@6.7.14: {}
+@@ -1821,6 +2055,8 @@ snapshots:
+ 
+   check-error@2.1.3: {}
+ 
++  cookie@2.0.2: {}
++
+   csstype@3.2.4: {}
+ 
+   debug@4.4.3:
+@@ -1829,6 +2065,8 @@ snapshots:
+ 
+   deep-eql@5.0.2: {}
+ 
++  dequal@2.0.3: {}
++
+   detect-libc@2.1.2: {}
+ 
+   enhanced-resolve@5.27.3:
+@@ -1902,19 +2140,66 @@ snapshots:
+ 
+   expect-type@1.4.0: {}
+ 
++  fast-decode-uri-component@1.0.1: {}
++
+   fast-deep-equal@3.1.5: {}
+ 
++  fast-json-stringify@7.4.2:
++    dependencies:
++      '@fastify/merge-json-schemas': 0.2.2
++      ajv: 8.21.0
++      ajv-formats: 3.0.1(ajv@8.21.0)
++      fast-uri: 4.2.4
++      json-schema-ref-resolver: 3.0.1
++      rfdc: 1.4.1
++
++  fast-querystring@1.1.2:
++    dependencies:
++      fast-decode-uri-component: 1.0.1
++
+   fast-uri@3.1.9: {}
+ 
++  fast-uri@4.2.4: {}
++
++  fastify@5.12.10:
++    dependencies:
++      '@fastify/ajv-compiler': 4.0.9
++      '@fastify/error': 4.3.0
++      '@fastify/fast-json-stringify-compiler': 5.2.0
++      '@fastify/proxy-addr': 5.1.3
++      abstract-logging: 2.0.1
++      avvio: 9.3.1
++      fast-json-stringify: 7.4.2
++      find-my-way: 9.11.0
++      light-my-request: 6.8.4
++      pino: 10.4.0
++      process-warning: 5.1.1
++      rfdc: 1.4.1
++      secure-json-parse: 4.1.1
++      semver: 7.8.6
++      toad-cache: 3.7.4
++
++  fastq@1.20.5:
++    dependencies:
++      reusify: 1.1.0
++
+   fdir@6.5.0(picomatch@4.0.7):
+     optionalDependencies:
+       picomatch: 4.0.7
+ 
++  find-my-way@9.11.0:
++    dependencies:
++      fast-deep-equal: 3.1.5
++      fast-querystring: 1.1.2
++      safe-regex2: 5.1.2
++
+   fsevents@2.3.3:
+     optional: true
+ 
+   graceful-fs@4.2.12: {}
+ 
++  ipaddr.js@2.5.0: {}
++
+   is-extglob@2.1.1: {}
+ 
+   is-glob@4.0.3:
+@@ -1929,6 +2214,10 @@ snapshots:
+     dependencies:
+       argparse: 2.0.1
+ 
++  json-schema-ref-resolver@3.0.1:
++    dependencies:
++      dequal: 2.0.3
++
+   json-schema-to-typescript@15.0.4:
+     dependencies:
+       '@apidevtools/json-schema-ref-parser': 11.9.3
+@@ -1943,6 +2232,13 @@ snapshots:
+ 
+   json-schema-traverse@1.0.0: {}
+ 
++  light-my-request@6.8.4:
++    dependencies:
++      '@fastify/deepmerge': 3.2.4
++      cookie: 2.0.2
++      process-warning: 5.1.1
++      set-cookie-parser: 4.1.1
++
+   lightningcss-android-arm64@1.33.0:
+     optional: true
+ 
+@@ -2013,6 +2309,10 @@ snapshots:
+   napi-windows-process-start-time@0.1.0:
+     optional: true
+ 
++  node-addon-api@8.9.2: {}
++
++  on-exit-leak-free@2.1.2: {}
++
+   pathe@2.0.3: {}
+ 
+   pathval@2.0.1: {}
+@@ -2021,6 +2321,26 @@ snapshots:
+ 
+   picomatch@4.0.7: {}
+ 
++  pino-abstract-transport@3.0.0:
++    dependencies:
++      split2: 4.2.0
++
++  pino-std-serializers@7.1.0: {}
++
++  pino@10.4.0:
++    dependencies:
++      '@pinojs/redact': 0.4.0
++      atomic-sleep: 1.0.0
++      on-exit-leak-free: 2.1.2
++      pino-abstract-transport: 3.0.0
++      pino-std-serializers: 7.1.0
++      process-warning: 5.1.1
++      quick-format-unescaped: 4.0.4
++      real-require: 1.0.0
++      safe-stable-stringify: 2.5.0
++      sonic-boom: 4.2.1
++      thread-stream: 4.2.1
++
+   playwright-core@1.63.0: {}
+ 
+   playwright@1.63.0:
+@@ -2035,6 +2355,10 @@ snapshots:
+ 
+   prettier@3.10.3: {}
+ 
++  process-warning@5.1.1: {}
++
++  quick-format-unescaped@4.0.4: {}
++
+   react-dom@19.3.1(react@19.3.1):
+     dependencies:
+       react: 19.3.1
+@@ -2042,8 +2366,16 @@ snapshots:
+ 
+   react@19.3.1: {}
+ 
++  real-require@1.0.0: {}
++
+   require-from-string@2.0.2: {}
+ 
++  ret@0.5.1: {}
++
++  reusify@1.1.0: {}
++
++  rfdc@1.4.1: {}
++
+   rolldown@1.6.0:
+     dependencies:
+       '@oxc-project/types': 0.164.0
+@@ -2098,12 +2430,30 @@ snapshots:
+       '@rollup/rollup-win32-x64-msvc': 4.71.1
+       fsevents: 2.3.3
+ 
++  safe-regex2@5.1.2:
++    dependencies:
++      ret: 0.5.1
++
++  safe-stable-stringify@2.5.0: {}
++
+   scheduler@0.28.0: {}
+ 
++  secure-json-parse@4.1.1: {}
++
++  semver@7.8.6: {}
++
++  set-cookie-parser@4.1.1: {}
++
+   siginfo@2.0.0: {}
+ 
++  sonic-boom@4.2.1:
++    dependencies:
++      atomic-sleep: 1.0.0
++
+   source-map-js@1.3.0: {}
+ 
++  split2@4.2.0: {}
++
+   stackback@0.0.2: {}
+ 
+   std-env@3.10.0: {}
+@@ -2116,6 +2466,10 @@ snapshots:
+ 
+   tapable@2.3.6: {}
+ 
++  thread-stream@4.2.1:
++    dependencies:
++      real-require: 1.0.0
++
+   tinybench@2.9.0: {}
+ 
+   tinyexec@0.3.2: {}
+@@ -2131,6 +2485,8 @@ snapshots:
+ 
+   tinyspy@4.0.6: {}
+ 
++  toad-cache@3.7.4: {}
++
+   typescript@5.9.3: {}
+ 
+   undici-types@6.21.0: {}

@@ -140,7 +140,7 @@ describe('API process', () => {
     const data = tempDir();
     const first = run('migrate', { CAS_DATA_DIR: data });
     expect(await first.exit).toBe(0);
-    expect(first.output()).toContain('Applied migrations: 1');
+    expect(first.output()).toContain('Applied migrations: 1, 2');
     const again = run('migrate', { CAS_DATA_DIR: data });
     expect(await again.exit).toBe(0);
     expect(again.output()).toContain('No pending migrations');

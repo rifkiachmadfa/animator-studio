@@ -10,6 +10,12 @@ importers:
 
   apps/api:
     dependencies:
+      '@cas/contracts':
+        specifier: workspace:^
+        version: link:../../packages/contracts
+      '@cas/scene-runtime':
+        specifier: workspace:^
+        version: link:../../packages/scene-runtime
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0

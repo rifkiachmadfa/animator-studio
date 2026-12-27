@@ -1,6 +1,6 @@
 # Phase 3 Plan — Local Production Backend and Render Engine
 
-Status (2026-12-27): **3A implemented, awaiting owner acceptance. 3B–3F are design only.**
+Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C–3F are design only.**
 
 ## Audit summary (base commit `0b8c43c`)
 
@@ -30,12 +30,13 @@ Missing before this phase: any API, database, storage, queue, worker or encoder.
 ## 3A — Backend foundation (done)
 `apps/api`: configuration, data layout, instance lock, SQLite with migrations, health route, error shape, logging, shutdown.
 
-## 3B — Projects, episodes, packages, assets
-- `@cas/contracts`: a Node-only entry with ZIP inspection (central directory and local header checks, limits on produced bytes), SVG allowlist, signatures, report and `validatorVersion`. This only enforces rules already in Package 1.0; no schema changes. Test each rejection with hostile fixtures.
-- Import: stream the upload to `temp/`, hash, validate, extract to a temporary folder, run `loadPackage`, rename into place, then insert rows in one transaction. A startup sweep removes folders with no row and reports rows with no folder.
-- Layout: `projects/<projectId>/{project.json, characters/, assets/, episodes/<episodeId>/{episode.json, packages/<version>/, renders/<jobId>/}}`. IDs in paths are server generated. SQLite is the authority; `project.json` and `episode.json` are exports rewritten after each change.
-- Package versions are immutable and unique per episode. Same `packageHash` again returns the existing record; the same version with other bytes is a conflict.
-- Assets stay inside their package version. The asset table is an index by SHA-256. `characters/` and `assets/` are reserved for the Phase 4 library; 3B does not copy files into them.
+## 3B — Projects, episodes, packages, assets (implemented)
+- `apps/api/src/package/`: strict ZIP reader, SVG rules, PNG/WebP/WOFF2 signatures, report; then the existing `loadPackage`. No schema change.
+- Storage: `projects/<projectId>/{project.json, characters/, assets/, episodes/<episodeId>/{episode.json, packages/<recordId>/{package.zip, report.json}, renders/}}`.
+- Differences from the design: the validator is in `apps/api` because it uses `loadPackage`; packages are **not extracted**, so entry names never reach the file system (the 3D worker reads the ZIP with the same reader); the upload is held in memory, one import at a time.
+- Startup: `temp/` is emptied; folders without a database record move to `orphaned/`, never deleted.
+- **Not done: automated tests**, including hostile-archive fixtures. ADR-006 opens uploads only once the validator is "complete and tested", so this is a required follow-up.
+- The SVG attribute allowlist (`package/svg.ts`) did not exist before; it needs owner approval. `characters/` and `assets/` are reserved for Phase 4.
 
 ## 3C — Render queue
 - Table `render_jobs`: status, progress, attempt, cancel flag, worker token, heartbeat, error code, timestamps.

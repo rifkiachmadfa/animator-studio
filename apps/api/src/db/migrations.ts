@@ -23,6 +23,55 @@ export const MIGRATIONS: readonly Migration[] = [
       INSERT INTO app_meta (key, value) VALUES ('created_at', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
     `,
   },
+  {
+    version: 2,
+    name: 'projects_episodes_packages',
+    sql: `
+      CREATE TABLE projects (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        description TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE episodes (
+        id          TEXT PRIMARY KEY,
+        project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        number      INTEGER NOT NULL,
+        title       TEXT NOT NULL,
+        description TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        UNIQUE (project_id, number)
+      ) STRICT;
+      CREATE TABLE packages (
+        id                TEXT PRIMARY KEY,
+        episode_id        TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+        package_id        TEXT NOT NULL,
+        package_version   INTEGER NOT NULL,
+        package_hash      TEXT NOT NULL,
+        validator_version TEXT NOT NULL,
+        title             TEXT NOT NULL,
+        fps               INTEGER NOT NULL,
+        total_frames      INTEGER NOT NULL,
+        warnings          TEXT NOT NULL,
+        created_at        TEXT NOT NULL,
+        UNIQUE (episode_id, package_id, package_version),
+        UNIQUE (episode_id, package_hash)
+      ) STRICT;
+      CREATE TABLE assets (
+        package_record_id TEXT NOT NULL REFERENCES packages(id) ON DELETE CASCADE,
+        id                TEXT NOT NULL,
+        type              TEXT NOT NULL,
+        path              TEXT NOT NULL,
+        bytes             INTEGER NOT NULL,
+        sha256            TEXT NOT NULL,
+        license           TEXT,
+        PRIMARY KEY (package_record_id, id)
+      ) STRICT;
+      CREATE INDEX assets_sha256 ON assets (sha256);
+    `,
+  },
 ];
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');

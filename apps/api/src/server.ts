@@ -1,5 +1,6 @@
 import { buildApp } from './app.js';
 import type { Config } from './config.js';
+import { createLibrary } from './library.js';
 import { createLogger } from './logger.js';
 import { openStorage } from './storage.js';
 
@@ -20,7 +21,8 @@ export async function startServer(config: Config): Promise<RunningServer> {
   try {
     log = createLogger(config.logLevel, storage.layout.logFile);
     const { logger } = log;
-    const app = buildApp({ db: storage.db, logger });
+    createLibrary(storage.db, storage.layout, logger).reconcile();
+    const app = buildApp({ db: storage.db, logger, layout: storage.layout });
     const url = await app.listen({ host: config.host, port: config.port });
     logger.info({ url, dataDir: storage.layout.root, schemaVersion: storage.migration.version, migrationsApplied: storage.migration.applied }, 'CAS API ready');
 

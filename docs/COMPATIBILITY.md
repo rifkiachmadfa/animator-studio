@@ -55,3 +55,6 @@ No schema change. Audio rules that `PACKAGE_SPEC.md` 1.0 already required are no
 | `ASSET_LICENSE_MISSING` | warning | Audio asset without `license` |
 
 WAV files are checked for every asset of type `audio`, used or not. The file name plays no part.
+
+## Validator `0.2.0+zip.1` (Phase 3B)
+The API's import check adds the ZIP, SVG, signature and limit rules already written in `PACKAGE_SPEC.md` sections 14–16. Schemas and `validateDocuments` are unchanged. The SVG attribute allowlist is in `apps/api/src/package/svg.ts`.

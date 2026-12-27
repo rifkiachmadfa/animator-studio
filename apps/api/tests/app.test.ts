@@ -2,6 +2,7 @@ import { connect } from 'node:net';
 import { pino } from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../src/app.js';
+import { MIGRATIONS } from '../src/db/migrations.js';
 import { ApiError } from '../src/errors.js';
 import { openStorage, type Storage } from '../src/storage.js';
 import { tempDir } from './helpers.js';
@@ -39,7 +40,7 @@ describe('health', () => {
   it('reports the database', async () => {
     const response = await get('/v1/health');
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ status: 'ok', service: 'cas-api', version: '0.1.0', uptimeSeconds: expect.any(Number), database: { ok: true, schemaVersion: 1 } });
+    expect(response.json()).toEqual({ status: 'ok', service: 'cas-api', version: '0.1.0', uptimeSeconds: expect.any(Number), database: { ok: true, schemaVersion: MIGRATIONS.length } });
     expect(response.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
     expect(response.headers['cache-control']).toBe('no-store');
   });

@@ -61,6 +61,7 @@ export interface DataLayout {
   readonly database: string;
   readonly projects: string;
   readonly temp: string;
+  readonly orphaned: string;
   readonly logs: string;
   readonly databaseFile: string;
   readonly lockFile: string;
@@ -76,6 +77,7 @@ export function dataLayout(root: string): DataLayout {
     database,
     projects: path.join(root, 'projects'),
     temp: path.join(root, 'temp'),
+    orphaned: path.join(root, 'orphaned'),
     logs,
     databaseFile: path.join(database, 'cas.sqlite'),
     lockFile: path.join(database, 'instance.lock'),
