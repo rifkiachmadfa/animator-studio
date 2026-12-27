@@ -5,7 +5,7 @@ import { useList } from '../data/useList.js';
 import type { Episode, PackageRecord, Project } from '../production/api.js';
 import { request } from '../production/api.js';
 import type { PlayerSession } from '../preview/usePlayer.js';
-import { productionHref, storyboardHref } from '../shell/routes.js';
+import { episodeRendersHref, productionHref, storyboardHref } from '../shell/routes.js';
 import { Button, Empty, ErrorNotice, fieldClass, linkClass, Loading } from '../ui/index.js';
 import { Canvas } from './Canvas.js';
 import { Inspector } from './Inspector.js';
@@ -103,7 +103,7 @@ function Editor({ projectId, record, saved }: { projectId: string; record: Packa
         ))}
         <span className="tabular-nums text-neutral-500">{draft.scenes.length} scenes, {(total / fps).toFixed(1)} s</span>
         <span role="status" className={`ml-auto ${dirty ? 'text-amber-400' : 'text-neutral-500'}`}>
-          {saving ? 'Saving…' : dirty ? 'Unsaved changes' : `Saved as version ${record.packageVersion}`}
+          {saving ? 'Saving…' : dirty ? 'Unsaved changes (not in any render)' : `Saved as version ${record.packageVersion}`}
         </span>
         <Button disabled={!dirty || saving} onClick={() => confirm('Discard all unsaved changes to this package?') && discard()}>Discard</Button>
         <Button primary disabled={!dirty || saving || checked.pending || checked.errors.length > 0}
@@ -195,7 +195,12 @@ export function StoryboardPage({ projectId, episodeId }: { projectId: string; ep
             {options.map((p) => <option key={p.id} value={p.id}>{p.title} v{p.packageVersion}</option>)}
           </select>
         )}
-        {known && <a className={`ml-auto ${linkClass}`} href={productionHref(projectId, episodeId)}>Render in Production</a>}
+        {known && (
+          <span className="ml-auto flex gap-3">
+            <a className={linkClass} href={productionHref(projectId, episodeId)}>Review and render</a>
+            <a className={linkClass} href={episodeRendersHref(episodeId)}>Renders</a>
+          </span>
+        )}
       </header>
       <ErrorNotice message={projects.error || episodes.error || packages.error} onRetry={() => { projects.reload(); episodes.reload(); packages.reload(); }} />
       {!known && <Empty>Choose a project and an episode to open its storyboard.</Empty>}

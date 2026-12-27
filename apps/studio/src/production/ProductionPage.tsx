@@ -1,13 +1,27 @@
 /** Package import and renders of one episode (Phase 3F). All state lives in the API. */
 import { useState } from 'react';
 import { useList, usePolling } from '../data/useList.js';
-import { productionHref } from '../shell/routes.js';
+import { OutputPreview } from '../renders/OutputPreview.js';
+import { ReviewAndRender } from '../renders/ReviewAndRender.js';
+import { episodeRendersHref, jobHref, productionHref, storyboardHref } from '../shell/routes.js';
 import { Button, Empty, ErrorNotice, fieldClass, JobStatus, linkClass, Loading, Page, Panel } from '../ui/index.js';
-import { importZip, isActive, outputUrl, post, type Episode, type Job, type PackageRecord, type Project } from './api.js';
+import { importZip, isActive, post, type Episode, type Job, type PackageRecord, type Project } from './api.js';
+
+/** Asks for the file only once the section is opened. */
+function Video({ jobId }: { jobId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer">Video</summary>
+      {open && <OutputPreview jobId={jobId} />}
+    </details>
+  );
+}
 
 function Workbench({ episodeId }: { episodeId: string }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState('');
   const packages = useList<PackageRecord>(`/episodes/${episodeId}/packages`);
   const jobs = useList<Job>(`/renders?episodeId=${episodeId}`);
   usePolling(jobs.items.some(isActive), jobs.settled, jobs.reload);
@@ -52,11 +66,14 @@ function Workbench({ episodeId }: { episodeId: string }) {
             <li key={p.id} className="space-y-1 py-2 text-sm">
               <div className="flex items-center justify-between gap-2">
                 <span>{p.title} v{p.packageVersion} <span className="text-neutral-500">({(p.totalFrames / p.fps).toFixed(1)} s, {p.fps} FPS)</span></span>
-                <Button primary disabled={busy} onClick={() => void act(async () => {
-                  await post<Job>('/renders', { packageRecordId: p.id });
-                  jobs.reload();
-                })}>Render</Button>
+                <Button primary aria-expanded={review === p.id} onClick={() => setReview(review === p.id ? '' : p.id)}>
+                  {review === p.id ? 'Close review' : 'Review and render'}
+                </Button>
               </div>
+              {packages.items.some((o) => o.packageId === p.packageId && o.packageVersion > p.packageVersion) && (
+                <p className="text-neutral-500">A newer version of this package exists.</p>
+              )}
+              {review === p.id && <ReviewAndRender recordId={p.id} created={() => { setReview(''); jobs.reload(); }} />}
               {p.warnings.length > 0 && (
                 <details className="text-amber-400">
                   <summary className="cursor-pointer">{p.warnings.length} package warnings</summary>
@@ -95,12 +112,9 @@ function Workbench({ episodeId }: { episodeId: string }) {
                   })}>Cancel render</Button>
                 )}
                 {job.status === 'completed' && (
-                  <details>
-                    <summary className="cursor-pointer">Video</summary>
-                    <video controls preload="metadata" src={outputUrl(job.id)} className="my-2 max-h-96" />
-                    <a href={outputUrl(job.id)} download={`cas-${job.id}.mp4`} className={linkClass}>Download MP4</a>
-                  </details>
+                  <Video jobId={job.id} />
                 )}
+                <a href={jobHref(job.id)} className={linkClass}>Render details</a>
               </li>
             );
           })}
@@ -136,6 +150,12 @@ export function ProductionPage({ projectId, episodeId }: { projectId: string; ep
           </select>
         </label>
       </div>
+      {episodeId && known && (
+        <p className="flex gap-4 text-sm">
+          <a className={linkClass} href={storyboardHref(projectId, episodeId)}>Edit storyboard</a>
+          <a className={linkClass} href={episodeRendersHref(episodeId)}>Render history of this episode</a>
+        </p>
+      )}
       {episodeId && known
         ? <Workbench key={episodeId} episodeId={episodeId} />
         : <Empty>{episodeId && episodes.loaded ? 'That episode was not found. Choose another.' : 'Choose a project and an episode to import packages and render.'}</Empty>}

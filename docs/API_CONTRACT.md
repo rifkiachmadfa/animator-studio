@@ -42,6 +42,7 @@ Clients should branch on `code`, not `message`.
 - Error codes: `409 EPISODE_NUMBER_TAKEN`, `409 PACKAGE_VERSION_CONFLICT`, `422 PACKAGE_INVALID` with `report: { valid, schemaVersion, validatorVersion, packageHash, errors: Issue[], warnings: Issue[], stats }`.
 - Deletes remove the files too. They answer `409 RENDER_IN_PROGRESS` while a job is running; waiting jobs are deleted with their episode.
 - Renders: `409 RENDER_FINISHED` on cancelling a completed, failed or cancelled job. `progress` is null unless the job is running or completed; `framesDone` counts within the current `stage` and restarts when the stage changes. `warnings` is filled when a job completes.
+- The Studio confirms that a video exists with `Range: bytes=0-0` on the output route and reads its size from `Content-Range`.
 - Output: `409 RENDER_NOT_COMPLETED`; `404 OUTPUT_MISSING` for a job completed before 3E; `416 RANGE_NOT_SATISFIABLE`. One byte range is supported; other `Range` forms get the whole file.
 - Job history is listed oldest first. A failed job is retried by creating a new one.
 

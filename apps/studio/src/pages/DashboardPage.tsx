@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useList, usePolling } from '../data/useList.js';
 import { isActive, request, type Episode, type Job, type PackageRecord, type Project } from '../production/api.js';
-import { productionHref, projectHref } from '../shell/routes.js';
+import { jobHref, productionHref, projectHref } from '../shell/routes.js';
 import { Empty, ErrorNotice, JobStatus, linkClass, Loading, Page, Panel } from '../ui/index.js';
 import { CreateProjectForm } from './CreateProjectForm.js';
 
@@ -76,6 +76,7 @@ export function DashboardPage() {
         </Panel>
 
         <Panel title="Recent renders">
+          <a href="#renders" className={`text-sm ${linkClass}`}>All renders and outputs</a>
           {jobs.loading && <Loading />}
           {jobs.loaded && jobs.items.length === 0 && <Empty>No renders yet. Import a package into an episode, then render it.</Empty>}
           <ul className="divide-y divide-line">
@@ -87,6 +88,7 @@ export function DashboardPage() {
                     {source ? <a href={source.href} className={linkClass}>{source.title}</a> : <span>Render {job.id.slice(0, 8)}</span>}
                     <p className="text-neutral-500">{new Date(job.createdAt).toLocaleString()}</p>
                   </div>
+                  <a href={jobHref(job.id)} className={`ml-auto ${linkClass}`}>Details</a>
                   <JobStatus job={job} />
                 </li>
               );

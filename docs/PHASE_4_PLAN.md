@@ -81,6 +81,12 @@ Proposed, not started. See [PHASE_4B_EXTENSION_AUDIT.md](PHASE_4B_EXTENSION_AUDI
 - Preserve existing render API behavior; improve UI and diagnostics, not the render engine.
 - Provide recoverable states when the local API or worker is unavailable.
 
+#### 4E status (2026-12-27)
+
+**Implemented, typecheck and build only** (per owner instruction): Renders screen (queue, history, outputs, details), review of the package snapshot before a job is created, cancel, new job from the same snapshot, output availability check, preview and download. No API, database or worker change. Details: [RENDER_WORKFLOW.md](RENDER_WORKFLOW.md). Possible API extension: [ADR-012](DECISIONS/ADR-012-render-report.md) (proposed, not implemented).
+
+**Not done:** unit, browser and render integration tests, manual run, screenshots, owner review.
+
 ## Delivery rules
 
 1. Work on a feature branch, never directly on `main`.
