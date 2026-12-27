@@ -1,5 +1,6 @@
 /** The shared character library; its detail, creation and package views. */
 import { useState } from 'react';
+import { useArtStatus } from '../art/shared.js';
 import { useList } from '../data/useList.js';
 import { post } from '../production/api.js';
 import { buttonClass, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
@@ -12,6 +13,7 @@ import { matches, urlsOf, type CharacterRecord, type CharacterSummary } from './
 function CharacterList() {
   const characters = useList<CharacterSummary>('/library/characters');
   const [search, setSearch] = useState('');
+  const status = useArtStatus();
   const shown = characters.items.filter((c) => matches(search, c.name, c.characterKey, c.description, ...c.tags));
   return (
     <Page title="Characters" actions={<div className="flex flex-wrap gap-2">
@@ -30,6 +32,9 @@ function CharacterList() {
               <CharacterThumbnail def={c.latest.definition} urls={urlsOf(c.latest.assets)} />
               <span className="font-medium">{c.name}</span>
               <span className="text-sm text-neutral-500">Version {c.latest.version}{c.tags.length > 0 && `, ${c.tags.join(', ')}`}</span>
+              {status && <span className={`text-xs ${status.characters[c.id] ? 'text-emerald-400' : 'text-amber-400'}`}>
+                {status.characters[c.id] ? `Approved design: version ${status.characters[c.id]}` : 'No approved design'}
+              </span>}
             </a>
           </li>
         ))}

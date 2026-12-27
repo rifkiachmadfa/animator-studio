@@ -4,7 +4,9 @@ export type Route =
   | { page: 'projects'; projectId: string }
   /** `id` is a library character, 'new' or 'from'; `projectId` belongs to 'from'. */
   | { page: 'characters' | 'assets'; id: string; projectId: string }
-  | { page: 'production'; projectId: string; episodeId: string };
+  | { page: 'production'; projectId: string; episodeId: string }
+  /** `section` is a tab of Art Direction; `id` is a project, asset or proposal. */
+  | { page: 'art'; section: string; id: string };
 
 export function parseRoute(hash: string): Route {
   const [page = '', projectId = '', episodeId = ''] = hash.replace(/^#\/?/, '').split('/');
@@ -13,6 +15,7 @@ export function parseRoute(hash: string): Route {
     case 'characters':
     case 'assets': return { page, id: projectId, projectId: episodeId };
     case 'production': return { page, projectId, episodeId };
+    case 'art': return { page, section: projectId, id: episodeId };
     case 'preview': return { page };
     default: return { page: 'dashboard' };
   }

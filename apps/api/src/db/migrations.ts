@@ -150,6 +150,69 @@ export const MIGRATIONS: readonly Migration[] = [
       ) STRICT;
     `,
   },
+  {
+    version: 6,
+    name: 'art_direction_and_proposals',
+    sql: `
+      CREATE TABLE art_documents (
+        kind       TEXT NOT NULL CHECK (kind IN ('studio', 'series', 'character', 'asset-category')),
+        subject    TEXT NOT NULL,
+        version    INTEGER NOT NULL,
+        content    TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (kind, subject, version)
+      ) STRICT;
+      CREATE TABLE design_assets (
+        key         TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        description TEXT NOT NULL,
+        created_at  TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE design_asset_versions (
+        asset_key  TEXT NOT NULL REFERENCES design_assets(key),
+        version    INTEGER NOT NULL,
+        sha256     TEXT NOT NULL REFERENCES library_assets(sha256),
+        note       TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (asset_key, version)
+      ) STRICT;
+      CREATE TABLE art_references (
+        id              TEXT PRIMARY KEY,
+        subject_type    TEXT NOT NULL CHECK (subject_type IN ('studio', 'series', 'character', 'asset')),
+        subject_id      TEXT NOT NULL,
+        subject_version INTEGER NOT NULL,
+        sha256          TEXT NOT NULL REFERENCES library_assets(sha256),
+        purpose         TEXT NOT NULL,
+        note            TEXT NOT NULL,
+        created_at      TEXT NOT NULL,
+        UNIQUE (subject_type, subject_id, subject_version, sha256, purpose)
+      ) STRICT;
+      CREATE TABLE art_proposals (
+        id         TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        zip_sha256 TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (project_id, zip_sha256)
+      ) STRICT;
+      CREATE TABLE art_proposal_items (
+        proposal_id    TEXT NOT NULL REFERENCES art_proposals(id) ON DELETE CASCADE,
+        ordinal        INTEGER NOT NULL,
+        classification TEXT NOT NULL,
+        data           TEXT NOT NULL,
+        diagnostics    TEXT NOT NULL,
+        status         TEXT NOT NULL CHECK (status IN ('resolved', 'invalid', 'pending', 'revision', 'approved', 'rejected')),
+        comment        TEXT NOT NULL,
+        decided_at     TEXT,
+        PRIMARY KEY (proposal_id, ordinal)
+      ) STRICT;
+      CREATE TRIGGER art_series_cleanup AFTER DELETE ON projects BEGIN
+        DELETE FROM art_documents WHERE kind = 'series' AND subject = OLD.id;
+        DELETE FROM art_references WHERE subject_type = 'series' AND subject_id = OLD.id;
+      END;
+    `,
+  },
 ];
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');

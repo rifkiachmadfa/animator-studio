@@ -1,6 +1,7 @@
 /** The application shell and its screens, chosen by the URL hash. */
 import { useSyncExternalStore } from 'react';
 import { App } from './App.js';
+import { ArtPage } from './art/ArtPage.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
 import { DashboardPage } from './pages/DashboardPage.js';
 import { AssetsPage } from './library/AssetsPage.js';
@@ -27,6 +28,7 @@ export function Root() {
       {route.page === 'production' && <ProductionPage projectId={route.projectId} episodeId={route.episodeId} />}
       {route.page === 'characters' && <CharactersPage id={route.id} projectId={route.projectId} />}
       {route.page === 'assets' && <AssetsPage id={route.id} projectId={route.projectId} />}
+      {route.page === 'art' && <ArtPage section={route.section} id={route.id} />}
       {route.page === 'preview' && <App authoring={authoring} />}
     </AppShell>
   );

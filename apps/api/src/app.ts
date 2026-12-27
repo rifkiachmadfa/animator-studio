@@ -9,6 +9,10 @@ import { createRenderQueue } from './render/jobs.js';
 import { registerProjects } from './routes/projects.js';
 import { registerCanonicalLibrary } from './routes/canonical.js';
 import { createCanonicalLibrary } from './canonical.js';
+import { createContextPack } from './art/context.js';
+import { createDesign } from './art/design.js';
+import { createProposals } from './art/proposals.js';
+import { registerArt } from './routes/art.js';
 import { registerRenders } from './routes/renders.js';
 import { registerHealth } from './routes/health.js';
 import { assertLocal, registerLocalOnly } from './security.js';
@@ -59,7 +63,14 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
     registerRenders(app, createRenderQueue(db, layout));
     registerProjects(app, library);
     registerPackages(app, library);
-    registerCanonicalLibrary(app, createCanonicalLibrary(db, layout, library));
+    const shared = createCanonicalLibrary(db, layout, library);
+    registerCanonicalLibrary(app, shared);
+    const design = createDesign(db, shared, library);
+    registerArt(app, {
+      design,
+      context: createContextPack(db, shared, library, design),
+      proposals: createProposals(db, layout, shared, library, design),
+    });
   }
   return app;
 }

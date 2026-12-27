@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { DocumentEditor } from '../art/DocumentEditor.js';
+import { ReferenceManager } from '../art/ReferenceManager.js';
+import { CHARACTER_SECTIONS } from '../art/shared.js';
 import { useList } from '../data/useList.js';
 import { post, request, send, type Episode, type Project } from '../production/api.js';
 import { Button, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
 import { CharacterEditor } from './CharacterEditor.js';
 import { CharacterThumbnail } from './CharacterThumbnail.js';
-import { contentUrl, splitTags, urlsOf, type CharacterRecord, type SharedAsset } from './shared.js';
+import { contentUrl, splitTags, urlsOf, type CharacterRecord } from './shared.js';
 
 type Act = (action: () => Promise<CharacterRecord>) => void;
 
@@ -62,7 +65,6 @@ function Loaded({ record, act, reload }: { record: CharacterRecord; act: Act; re
   const [pose, setPose] = useState('');
   const [expression, setExpression] = useState('');
   const [editing, setEditing] = useState(false);
-  const library = useList<SharedAsset>('/library/assets');
   const version = record.versions.find((v) => v.version === shown) ?? record.versions.at(-1)!;
   const { definition } = version;
   const names = (items?: Record<string, unknown>): [string, string][] => [['', 'Default'], ...Object.keys(items ?? {}).map((n): [string, string] => [n, n])];
@@ -114,17 +116,13 @@ function Loaded({ record, act, reload }: { record: CharacterRecord; act: Act; re
         </Panel>
 
         <Panel title="Visual references">
-          <ul className="flex flex-wrap gap-2">
-            {record.references.map((sha) => (
-              <li key={sha} className="space-y-1">
-                <img src={contentUrl(sha)} alt="Reference" className="h-28 w-28 rounded bg-neutral-700 object-contain" />
-                <Button onClick={() => setReferences(record.references.filter((r) => r !== sha))}>Remove</Button>
-              </li>
-            ))}
-          </ul>
-          <Picker label="Add a picture" value="" onChange={(v) => { if (v) setReferences([...record.references, v]); }}
-            options={[['', 'Choose from Assets'], ...library.items.filter((a) => (a.type === 'svg' || a.type === 'image') && !record.references.includes(a.sha256))
-              .map((a): [string, string] => [a.sha256, a.name])]} />
+          <ReferenceManager subjectType="character" subjectId={record.id} versions={record.versions.map((v) => v.version)}
+            legacy={record.references} onRemoveLegacy={(sha) => setReferences(record.references.filter((r) => r !== sha))} />
+        </Panel>
+
+        <Panel title="Design standard">
+          <DocumentEditor kind="character" subject={record.id} sections={CHARACTER_SECTIONS}
+            fields={['palette', 'requiredViews', 'requiredParts', 'size']} versions={record.versions.map((v) => v.version)} />
         </Panel>
 
         <EpisodeUse record={record} act={act} reload={reload} />

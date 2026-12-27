@@ -1,5 +1,6 @@
 /** The shared asset library: upload, preview, describe, search. */
 import { useState, type FormEvent } from 'react';
+import { useArtStatus } from '../art/shared.js';
 import { useList } from '../data/useList.js';
 import { request, send } from '../production/api.js';
 import { Button, buttonClass, Empty, ErrorNotice, fieldClass, Loading, Page, Panel } from '../ui/index.js';
@@ -48,7 +49,7 @@ function Upload({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Card({ asset, onSaved }: { asset: SharedAsset; onSaved: () => void }) {
+function Card({ asset, design, onSaved }: { asset: SharedAsset; design: string | undefined; onSaved: () => void }) {
   const [error, setError] = useState('');
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,6 +65,7 @@ function Card({ asset, onSaved }: { asset: SharedAsset; onSaved: () => void }) {
       {(asset.type === 'svg' || asset.type === 'image') && <img src={contentUrl(asset.sha256)} alt="" loading="lazy" className="h-28 w-full rounded bg-neutral-700 object-contain" />}
       {asset.type === 'audio' && <audio controls preload="none" src={contentUrl(asset.sha256)} aria-label={asset.name} className="w-full" />}
       <p className="font-medium">{asset.name}.{asset.extension}</p>
+      {design && <p className="text-emerald-400">Design asset {design}</p>}
       <p className="text-neutral-500">{[asset.category || 'uncategorised', `${(asset.bytes / 1024).toFixed(1)} KB`, ...asset.tags].join(', ')}</p>
       <p className={asset.license ? 'text-neutral-400' : 'text-amber-400'}>{asset.license ?? 'No license recorded'}</p>
       <a href={contentUrl(asset.sha256)} download={`${asset.name}.${asset.extension}`} className={buttonClass}>Download</a>
@@ -87,9 +89,13 @@ function AssetLibrary() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [type, setType] = useState('');
+  const status = useArtStatus();
   const shown = assets.items.filter((a) => (!category || a.category === category) && (!type || a.type === type) && matches(search, a.name, ...a.tags));
   return (
-    <Page title="Assets" actions={<a href="#assets/from" className={buttonClass}>Add from a package</a>}>
+    <Page title="Assets" actions={<div className="flex flex-wrap gap-2">
+      <a href="#art/assets" className={buttonClass}>Design assets</a>
+      <a href="#assets/from" className={buttonClass}>Add from a package</a>
+    </div>}>
       <Upload onDone={assets.reload} />
       <ErrorNotice message={assets.error} onRetry={assets.reload} />
       {assets.loading && <Loading />}
@@ -100,7 +106,7 @@ function AssetLibrary() {
         <select aria-label="Filter by type" value={type} onChange={(e) => setType(e.target.value)} className={fieldClass}><option value="">All types</option>{options(['svg', 'image', 'audio', 'font'])}</select>
       </div>
       <ul className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((a) => <Card key={a.sha256} asset={a} onSaved={assets.reload} />)}
+        {shown.map((a) => <Card key={a.sha256} asset={a} design={status?.assets[a.sha256]} onSaved={assets.reload} />)}
       </ul>
     </Page>
   );

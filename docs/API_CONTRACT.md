@@ -112,3 +112,21 @@ Lists answer `{ items, nextCursor: null }`. Errors: `422 ASSET_INVALID`, `422 CH
 | `POST /v1/library/characters/:id/versions` | `{ definition, assets, note? }` |
 | `PUT /v1/episodes/:id/characters/:characterId` | `{ version }` |
 | `DELETE /v1/episodes/:id/characters/:characterId` | |
+
+## Art direction (4B extension, ADR-009)
+Errors: `422 ART_INVALID`, `409 ART_VERSION_CONFLICT`, `409 ASSET_EXISTS`, `422 PROPOSAL_INVALID`, `409 PROPOSAL_STALE`, `409 PROPOSAL_DECIDED`.
+
+| Method and path | Request |
+|---|---|
+| `GET`, `PUT /v1/art/documents/:kind?subject=` | `{ baseVersion, content }` |
+| `GET /v1/art/references?subjectType&subjectId` | |
+| `POST /v1/art/references` | `{ subjectType, subjectId, subjectVersion, sha256, purpose, note }` |
+| `DELETE /v1/art/references/:id` | |
+| `GET /v1/art/status` | approved versions and design asset hashes |
+| `GET`, `POST /v1/art/assets` | `{ key, name, kind, sha256, description?, note? }` |
+| `POST /v1/art/assets/:key/versions` | `{ sha256, note? }` |
+| `GET /v1/art/context?projectId&episodeId` | returns `application/zip` |
+| `POST /v1/art/proposals?projectId` | ZIP body, `application/zip`, at most 100 MB |
+| `GET /v1/art/proposals?projectId` | |
+| `GET /v1/art/proposals/:id`, `GET .../files?path=` | |
+| `POST /v1/art/proposals/:id/items/:ordinal` | `{ decision: approve, reject or revise, comment? }` |

@@ -36,6 +36,26 @@ const cleanTags = (tags: string[] = []) => JSON.stringify([...new Set(tags.map((
 const canonical = (value: unknown): string => JSON.stringify(value, (_, v: unknown) =>
   v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
 
+/** The upload checks of ADR-008, shared with proposal import. */
+export function checkAsset(data: Buffer, extension: string): AssetType {
+  const type = TYPES[extension];
+  const file = `asset.${extension}`;
+  if (!type) throw badAsset('Use an svg, png, webp, wav or woff2 file');
+  if (data.length === 0 || data.length > maxFileBytes(file)) throw badAsset('The file is empty or too large');
+  try {
+    if (type === 'svg') checkSvg(data);
+    else if (type === 'audio') checkWav(data);
+    else {
+      const problem = checkSignature(file, data);
+      if (problem) throw badAsset(problem.message);
+    }
+  } catch (error) {
+    if (error instanceof SvgError || type === 'audio') throw badAsset((error as Error).message);
+    throw error;
+  }
+  return type;
+}
+
 export type CanonicalLibrary = ReturnType<typeof createCanonicalLibrary>;
 
 export function createCanonicalLibrary(db: Db, layout: DataLayout, library: Library) {
@@ -49,21 +69,7 @@ export function createCanonicalLibrary(db: Db, layout: DataLayout, library: Libr
   };
 
   function addAsset(data: Buffer, extension: string, meta: AssetMeta): { record: Row; created: boolean } {
-    const type = TYPES[extension];
-    const file = `asset.${extension}`;
-    if (!type) throw badAsset('Use an svg, png, webp, wav or woff2 file');
-    if (data.length === 0 || data.length > maxFileBytes(file)) throw badAsset('The file is empty or too large');
-    try {
-      if (type === 'svg') checkSvg(data);
-      else if (type === 'audio') checkWav(data);
-      else {
-        const problem = checkSignature(file, data);
-        if (problem) throw badAsset(problem.message);
-      }
-    } catch (error) {
-      if (error instanceof SvgError || type === 'audio') throw badAsset((error as Error).message);
-      throw error;
-    }
+    const type = checkAsset(data, extension);
     const sha256 = createHash('sha256').update(data).digest('hex');
     if (db.prepare('SELECT 1 FROM library_assets WHERE sha256 = ?').get(sha256)) return { record: asset(sha256), created: false };
     mkdirSync(directory, { recursive: true, mode: 0o700 });
