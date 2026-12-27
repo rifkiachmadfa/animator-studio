@@ -1,6 +1,6 @@
 # Phase 3 Plan — Local Production Backend and Render Engine
 
-Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C–3F are design only.**
+Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C implemented without new automated tests (owner request). 3D–3F are design only.**
 
 ## Audit summary (base commit `0b8c43c`)
 
@@ -38,7 +38,9 @@ Missing before this phase: any API, database, storage, queue, worker or encoder.
 - **Not done: automated tests**, including hostile-archive fixtures. ADR-006 opens uploads only once the validator is "complete and tested", so this is a required follow-up.
 - The SVG attribute allowlist (`package/svg.ts`) did not exist before; it needs owner approval. `characters/` and `assets/` are reserved for Phase 4.
 
-## 3C — Render queue
+## 3C — Render queue (implemented)
+Code: `apps/api/src/render/`. No worker ships yet, so jobs stay `queued`. Concurrency is fixed at 1. A clean shutdown requeues the running job without using up an attempt. **Not done: automated tests** for the queue, runner and routes.
+
 - Table `render_jobs`: status, progress, attempt, cancel flag, worker token, heartbeat, error code, timestamps.
 - `pending` = created, not yet checked; `queued` = ready. Then `running` → `completed` | `failed` | `cancelled`. A queued job cancels at once; a running one through the flag.
 - One worker by default. A claim is a single conditional update. Every worker write carries its token, so a stale worker cannot change a job.

@@ -5,7 +5,9 @@ import { errorBody, handleError, type ApiError, registerErrorHandling } from './
 import { createLibrary } from './library.js';
 import type { DataLayout } from './paths.js';
 import { registerPackages } from './routes/packages.js';
+import { createRenderQueue } from './render/jobs.js';
 import { registerProjects } from './routes/projects.js';
+import { registerRenders } from './routes/renders.js';
 import { registerHealth } from './routes/health.js';
 import { assertLocal, registerLocalOnly } from './security.js';
 
@@ -52,6 +54,7 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
   registerHealth(app, db);
   if (layout) {
     const library = createLibrary(db, layout, logger);
+    registerRenders(app, createRenderQueue(db, layout));
     registerProjects(app, library);
     registerPackages(app, library);
   }

@@ -1,0 +1,648 @@
+diff --git a/apps/api/README.md b/apps/api/README.md
+index 347ae49..9205296 100644
+--- a/apps/api/README.md
++++ b/apps/api/README.md
+@@ -1,6 +1,6 @@
+ # CAS API
+ 
+-Local backend for one owner on one computer (ADR-007). Phase 3A and 3B: foundation, projects, episodes and package import. Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
++Local backend for one owner on one computer (ADR-007). Phase 3A to 3C: foundation, projects, episodes, package import and the render queue (no render worker yet, so jobs stay queued). Routes: [`docs/API_CONTRACT.md`](../../docs/API_CONTRACT.md).
+ 
+ ## Run
+ Needs Node.js 22.13 or newer and pnpm 10. From the repository root:
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+index b66eda2..ef0e654 100644
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -5,7 +5,9 @@ import { errorBody, handleError, type ApiError, registerErrorHandling } from './
+ import { createLibrary } from './library.js';
+ import type { DataLayout } from './paths.js';
+ import { registerPackages } from './routes/packages.js';
++import { createRenderQueue } from './render/jobs.js';
+ import { registerProjects } from './routes/projects.js';
++import { registerRenders } from './routes/renders.js';
+ import { registerHealth } from './routes/health.js';
+ import { assertLocal, registerLocalOnly } from './security.js';
+ 
+@@ -52,6 +54,7 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
+   registerHealth(app, db);
+   if (layout) {
+     const library = createLibrary(db, layout, logger);
++    registerRenders(app, createRenderQueue(db, layout));
+     registerProjects(app, library);
+     registerPackages(app, library);
+   }
+diff --git a/apps/api/src/db/migrations.ts b/apps/api/src/db/migrations.ts
+index e5dcda8..e643849 100644
+--- a/apps/api/src/db/migrations.ts
++++ b/apps/api/src/db/migrations.ts
+@@ -72,6 +72,34 @@ export const MIGRATIONS: readonly Migration[] = [
+       CREATE INDEX assets_sha256 ON assets (sha256);
+     `,
+   },
++  {
++    version: 3,
++    name: 'render_jobs',
++    sql: `
++      CREATE TABLE render_jobs (
++        id                TEXT PRIMARY KEY,
++        episode_id        TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
++        package_record_id TEXT NOT NULL REFERENCES packages(id) ON DELETE CASCADE,
++        status            TEXT NOT NULL CHECK (status IN ('pending', 'queued', 'running', 'completed', 'failed', 'cancelled')),
++        stage             TEXT NOT NULL DEFAULT 'prepare' CHECK (stage IN ('prepare', 'frames', 'audio', 'encode', 'validate')),
++        frames_done       INTEGER NOT NULL DEFAULT 0,
++        total_frames      INTEGER NOT NULL,
++        attempt           INTEGER NOT NULL DEFAULT 0,
++        max_attempts      INTEGER NOT NULL,
++        cancel_requested  INTEGER NOT NULL DEFAULT 0,
++        worker_token      TEXT,
++        heartbeat_at      TEXT,
++        error_code        TEXT,
++        error_message     TEXT,
++        created_at        TEXT NOT NULL,
++        updated_at        TEXT NOT NULL,
++        started_at        TEXT,
++        finished_at       TEXT
++      ) STRICT;
++      CREATE INDEX render_jobs_status ON render_jobs (status);
++      CREATE INDEX render_jobs_episode ON render_jobs (episode_id);
++    `,
++  },
+ ];
+ 
+ const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');
+diff --git a/apps/api/src/library.ts b/apps/api/src/library.ts
+index d4052e0..1d2b987 100644
+--- a/apps/api/src/library.ts
++++ b/apps/api/src/library.ts
+@@ -11,6 +11,7 @@ import type { FastifyBaseLogger } from 'fastify';
+ import type { Db } from './db/database.js';
+ import { ApiError } from './errors.js';
+ import { validatePackage } from './package/validate.js';
++import { createRenderQueue } from './render/jobs.js';
+ import type { DataLayout } from './paths.js';
+ 
+ export interface Project { id: string; name: string; description: string; createdAt: string; updatedAt: string }
+@@ -38,6 +39,11 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
+   const projectDir = (id: string) => join(layout.projects, id);
+   const episodeDir = (projectId: string, id: string) => join(projectDir(projectId), 'episodes', id);
+   const now = () => new Date().toISOString();
++  const renders = createRenderQueue(db, layout);
++  /** A worker may be reading the package or writing next to it. */
++  const assertNotRendering = (where: Parameters<typeof renders.hasRunning>[0]) => {
++    if (renders.hasRunning(where)) throw new ApiError(409, 'RENDER_IN_PROGRESS', 'Cancel the running render first');
++  };
+ 
+   function writeJson(file: string, value: unknown): void {
+     const temporary = join(layout.temp, `${randomUUID()}.json`);
+@@ -154,6 +160,7 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
+     },
+     deleteProject(id: string): void {
+       project(id);
++      assertNotRendering({ projectId: id });
+       db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+       rmSync(projectDir(id), { recursive: true, force: true, maxRetries: 3 });
+     },
+@@ -184,6 +191,7 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
+     },
+     deleteEpisode(id: string): void {
+       const current = episode(id);
++      assertNotRendering({ episodeId: id });
+       db.prepare('DELETE FROM episodes WHERE id = ?').run(id);
+       rmSync(episodeDir(current.projectId, id), { recursive: true, force: true, maxRetries: 3 });
+     },
+diff --git a/apps/api/src/render/jobs.ts b/apps/api/src/render/jobs.ts
+new file mode 100644
+index 0000000..fddbf50
+--- /dev/null
++++ b/apps/api/src/render/jobs.ts
+@@ -0,0 +1,176 @@
++/**
++ * The persistent render queue. Every write by a running attempt carries that attempt's
++ * token, so a stale worker cannot change a job. One API process owns the database.
++ */
++import { randomUUID } from 'node:crypto';
++import { existsSync } from 'node:fs';
++import { join } from 'node:path';
++import type { Db } from '../db/database.js';
++import { ApiError } from '../errors.js';
++import type { Page, PageQuery } from '../library.js';
++import type { DataLayout } from '../paths.js';
++import type { RenderStage } from './protocol.js';
++
++export type RenderStatus = 'pending' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
++
++export interface RenderJob {
++  id: string; episodeId: string; packageRecordId: string; status: RenderStatus;
++  stage: RenderStage; framesDone: number; totalFrames: number; attempt: number; maxAttempts: number; cancelRequested: boolean;
++  errorCode: string | null; errorMessage: string | null;
++  createdAt: string; updatedAt: string; startedAt: string | null; finishedAt: string | null;
++}
++
++/** What a runner needs for one attempt. */
++export interface Attempt {
++  jobId: string; token: string; totalFrames: number; packageFile: string; rendersDir: string;
++}
++
++const MAX_ATTEMPTS = 2;
++const JOB = `id, episode_id AS episodeId, package_record_id AS packageRecordId, status, stage, frames_done AS framesDone,
++  total_frames AS totalFrames, attempt, max_attempts AS maxAttempts, cancel_requested AS cancelRequested,
++  error_code AS errorCode, error_message AS errorMessage, created_at AS createdAt, updated_at AS updatedAt,
++  started_at AS startedAt, finished_at AS finishedAt`;
++
++type Row = Omit<RenderJob, 'cancelRequested'> & { cancelRequested: number };
++const toJob = (row: Row): RenderJob => ({ ...row, cancelRequested: row.cancelRequested === 1 });
++const now = () => new Date().toISOString();
++
++export type RenderQueue = ReturnType<typeof createRenderQueue>;
++
++export function createRenderQueue(db: Db, layout: DataLayout) {
++  function get(id: string): RenderJob {
++    const row = db.prepare(`SELECT ${JOB} FROM render_jobs WHERE id = ?`).get(id) as Row | undefined;
++    if (!row) throw new ApiError(404, 'NOT_FOUND', 'Render job not found');
++    return toJob(row);
++  }
++
++  function paths(jobId: string): { packageFile: string; rendersDir: string } {
++    const row = db.prepare(`SELECT e.project_id AS projectId, j.episode_id AS episodeId, j.package_record_id AS recordId
++      FROM render_jobs j JOIN episodes e ON e.id = j.episode_id WHERE j.id = ?`).get(jobId) as
++      { projectId: string; episodeId: string; recordId: string };
++    const episode = join(layout.projects, row.projectId, 'episodes', row.episodeId);
++    return { packageFile: join(episode, 'packages', row.recordId, 'package.zip'), rendersDir: join(episode, 'renders') };
++  }
++
++  /** pending -> queued once the stored package is confirmed to be there. */
++  function admit(id: string): void {
++    const at = now();
++    if (existsSync(paths(id).packageFile)) {
++      db.prepare("UPDATE render_jobs SET status = 'queued', updated_at = ? WHERE id = ? AND status = 'pending'").run(at, id);
++    } else {
++      db.prepare(`UPDATE render_jobs SET status = 'failed', error_code = 'PACKAGE_FILE_MISSING',
++        error_message = 'The stored package file is missing', updated_at = ?, finished_at = ? WHERE id = ? AND status = 'pending'`).run(at, at, id);
++    }
++  }
++
++  /** Ends the current attempt: queued again, failed or cancelled. */
++  function endAttempt(id: string, token: string, error: { code: string; message: string; retryable: boolean }): RenderStatus | null {
++    const job = db.prepare(`SELECT ${JOB} FROM render_jobs WHERE id = ? AND worker_token = ? AND status = 'running'`).get(id, token) as Row | undefined;
++    if (!job) return null;
++    const status: RenderStatus = job.cancelRequested ? 'cancelled'
++      : error.retryable && job.attempt < job.maxAttempts ? 'queued' : 'failed';
++    const at = now();
++    db.prepare(`UPDATE render_jobs SET status = ?, stage = 'prepare', frames_done = 0, worker_token = NULL, heartbeat_at = NULL,
++      error_code = ?, error_message = ?, updated_at = ?, finished_at = ? WHERE id = ?`)
++      .run(status, status === 'cancelled' ? null : error.code, status === 'cancelled' ? null : error.message.slice(0, 2000),
++        at, status === 'queued' ? null : at, id);
++    return status;
++  }
++
++  return {
++    get,
++    endAttempt,
++
++    create(packageRecordId: string): RenderJob {
++      const source = db.prepare('SELECT episode_id AS episodeId, total_frames AS totalFrames FROM packages WHERE id = ?')
++        .get(packageRecordId) as { episodeId: string; totalFrames: number } | undefined;
++      if (!source) throw new ApiError(404, 'NOT_FOUND', 'Package not found');
++      const id = randomUUID();
++      const at = now();
++      db.prepare(`INSERT INTO render_jobs (id, episode_id, package_record_id, status, total_frames, max_attempts, created_at, updated_at)
++        VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)`).run(id, source.episodeId, packageRecordId, source.totalFrames, MAX_ATTEMPTS, at, at);
++      admit(id);
++      return get(id);
++    },
++
++    /** Job history, oldest first. */
++    list(query: PageQuery & { episodeId?: string; status?: RenderStatus }): Page<RenderJob> {
++      const limit = Number(query.limit ?? 50);
++      const rows = db.prepare(`SELECT rowid AS pageKey, ${JOB} FROM render_jobs
++        WHERE rowid > @after AND (@episodeId IS NULL OR episode_id = @episodeId) AND (@status IS NULL OR status = @status)
++        ORDER BY rowid LIMIT @count`)
++        .all({ after: Number(query.cursor ?? 0), episodeId: query.episodeId ?? null, status: query.status ?? null, count: limit + 1 }) as (Row & { pageKey: number })[];
++      const more = rows.length > limit;
++      if (more) rows.pop();
++      const nextCursor = more ? String(rows[rows.length - 1]!.pageKey) : null;
++      return { items: rows.map(({ pageKey: _, ...row }) => toJob(row)), nextCursor };
++    },
++
++    /** A waiting job cancels at once; a running one is stopped by the runner. */
++    cancel(id: string): RenderJob {
++      const job = get(id);
++      if (job.status === 'completed' || job.status === 'failed' || job.status === 'cancelled') {
++        throw new ApiError(409, 'RENDER_FINISHED', `The render job is already ${job.status}`);
++      }
++      const at = now();
++      if (job.status === 'running') {
++        db.prepare('UPDATE render_jobs SET cancel_requested = 1, updated_at = ? WHERE id = ?').run(at, id);
++      } else {
++        db.prepare("UPDATE render_jobs SET status = 'cancelled', cancel_requested = 1, updated_at = ?, finished_at = ? WHERE id = ?").run(at, at, id);
++      }
++      return get(id);
++    },
++
++    claim(): Attempt | null {
++      const token = randomUUID();
++      const at = now();
++      const row = db.prepare(`UPDATE render_jobs SET status = 'running', attempt = attempt + 1, stage = 'prepare', frames_done = 0, worker_token = ?,
++        heartbeat_at = ?, error_code = NULL, error_message = NULL, started_at = ?, updated_at = ?
++        WHERE id = (SELECT id FROM render_jobs WHERE status = 'queued' ORDER BY rowid LIMIT 1) AND status = 'queued'
++        RETURNING id, total_frames AS totalFrames`).get(token, at, at, at) as { id: string; totalFrames: number } | undefined;
++      return row ? { jobId: row.id, token, totalFrames: row.totalFrames, ...paths(row.id) } : null;
++    },
++
++    /** Records a sign of life and, if given, progress. */
++    beat(id: string, token: string, progress?: { stage: RenderStage; frame: number }): void {
++      const at = now();
++      db.prepare(`UPDATE render_jobs SET heartbeat_at = ?, stage = coalesce(?, stage),
++        frames_done = max(frames_done, min(total_frames, coalesce(?, frames_done))), updated_at = ?
++        WHERE id = ? AND worker_token = ? AND status = 'running'`).run(at, progress?.stage ?? null, progress?.frame ?? null, at, id, token);
++    },
++
++    /** False when the attempt must stop: cancelled, or no longer this worker's job. */
++    shouldContinue(id: string, token: string): boolean {
++      return db.prepare("SELECT 1 FROM render_jobs WHERE id = ? AND worker_token = ? AND status = 'running' AND cancel_requested = 0")
++        .get(id, token) !== undefined;
++    },
++
++    complete(id: string, token: string): void {
++      const at = now();
++      db.prepare(`UPDATE render_jobs SET status = 'completed', frames_done = total_frames, worker_token = NULL, heartbeat_at = NULL,
++        updated_at = ?, finished_at = ? WHERE id = ? AND worker_token = ? AND status = 'running'`).run(at, at, id, token);
++    },
++
++    /** A clean shutdown gives the attempt back, so restarting CAS does not use up retries. */
++    release(id: string, token: string): void {
++      db.prepare(`UPDATE render_jobs SET status = CASE cancel_requested WHEN 1 THEN 'cancelled' ELSE 'queued' END,
++        attempt = attempt - 1, stage = 'prepare', frames_done = 0, worker_token = NULL, heartbeat_at = NULL, updated_at = ?
++        WHERE id = ? AND worker_token = ? AND status = 'running'`).run(now(), id, token);
++    },
++
++    /** At startup no earlier worker can still own a job: the instance lock guarantees it. */
++    recover(): { interrupted: number } {
++      const running = db.prepare("SELECT id, worker_token AS token FROM render_jobs WHERE status = 'running'").all() as { id: string; token: string }[];
++      for (const job of running) endAttempt(job.id, job.token, { code: 'WORKER_LOST', message: 'CAS stopped while rendering', retryable: true });
++      for (const id of db.prepare("SELECT id FROM render_jobs WHERE status = 'pending'").pluck().all() as string[]) admit(id);
++      return { interrupted: running.length };
++    },
++
++    hasRunning(where: { projectId: string } | { episodeId: string }): boolean {
++      const sql = 'projectId' in where
++        ? "SELECT 1 FROM render_jobs j JOIN episodes e ON e.id = j.episode_id WHERE e.project_id = ? AND j.status = 'running'"
++        : "SELECT 1 FROM render_jobs WHERE episode_id = ? AND status = 'running'";
++      return db.prepare(sql).get('projectId' in where ? where.projectId : where.episodeId) !== undefined;
++    },
++  };
++}
+diff --git a/apps/api/src/render/protocol.ts b/apps/api/src/render/protocol.ts
+new file mode 100644
+index 0000000..95568c0
+--- /dev/null
++++ b/apps/api/src/render/protocol.ts
+@@ -0,0 +1,17 @@
++/**
++ * Messages between the API and a render worker over Node IPC (the worker arrives in 3D).
++ * Only the API writes the database. A worker must exit when the IPC channel closes, must
++ * leave SIGINT to the API, and must send a message at least every few seconds.
++ */
++export type ToWorker =
++  | { type: 'start'; jobId: string; packageFile: string; outputDir: string; totalFrames: number }
++  | { type: 'cancel' };
++
++export type RenderStage = 'prepare' | 'frames' | 'audio' | 'encode' | 'validate';
++
++export type FromWorker =
++  | { type: 'heartbeat' }
++  | { type: 'progress'; stage: RenderStage; frame: number }
++  | { type: 'done' }
++  /** `retryable` is only for infrastructure failures; invalid input must not retry. */
++  | { type: 'failed'; code: string; message: string; retryable: boolean };
+diff --git a/apps/api/src/render/runner.ts b/apps/api/src/render/runner.ts
+new file mode 100644
+index 0000000..0952515
+--- /dev/null
++++ b/apps/api/src/render/runner.ts
+@@ -0,0 +1,154 @@
++/** Starts one worker process per attempt and supervises it. */
++import { fork, type ChildProcess } from 'node:child_process';
++import { mkdirSync, renameSync, rmSync } from 'node:fs';
++import { join } from 'node:path';
++import type { FastifyBaseLogger } from 'fastify';
++import type { DataLayout } from '../paths.js';
++import type { Attempt, RenderQueue } from './jobs.js';
++import type { FromWorker, ToWorker } from './protocol.js';
++
++export interface RunnerOptions {
++  readonly queue: RenderQueue;
++  readonly layout: DataLayout;
++  readonly logger: FastifyBaseLogger;
++  readonly workerPath: string;
++  readonly concurrency?: number;
++  readonly pollMs?: number;
++  readonly heartbeatTimeoutMs?: number;
++  readonly cancelGraceMs?: number;
++}
++
++interface Active {
++  attempt: Attempt;
++  child: ChildProcess;
++  outputDir: string;
++  lastSeen: number;
++  stopAsked?: number;
++  result?: Extract<FromWorker, { type: 'done' | 'failed' }>;
++  exited: Promise<void>;
++}
++
++const remove = (path: string) => rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
++
++export function startRunner(options: RunnerOptions) {
++  const { queue, layout, logger, workerPath, concurrency = 1, pollMs = 500, heartbeatTimeoutMs = 30_000, cancelGraceMs = 5_000 } = options;
++  const active = new Map<string, Active>();
++  let stopping = false;
++
++  const send = (child: ChildProcess, message: ToWorker) => {
++    // A dead channel is handled by the exit handler.
++    if (child.connected) child.send(message, () => {});
++  };
++
++  function finish(entry: Active): void {
++    const { attempt, outputDir, result } = entry;
++    const { jobId, token } = attempt;
++    active.delete(jobId);
++    // Shutting down: stop() releases the job instead.
++    if (stopping) return;
++    try {
++      if (result?.type === 'done' && queue.shouldContinue(jobId, token)) {
++        const target = join(attempt.rendersDir, jobId);
++        // Left behind if CAS died between the move and the status update.
++        remove(target);
++        renameSync(outputDir, target);
++        queue.complete(jobId, token);
++        logger.info({ jobId }, 'render completed');
++        return;
++      }
++      const error = result?.type === 'failed' ? result
++        : { code: 'WORKER_LOST', message: 'The render worker stopped unexpectedly', retryable: true };
++      const status = queue.endAttempt(jobId, token, error);
++      logger.warn({ jobId, status, code: error.code, detail: error.message }, 'render attempt ended');
++    } catch (err) {
++      logger.error({ err, jobId }, 'cannot finish render attempt');
++      queue.endAttempt(jobId, token, { code: 'OUTPUT_ERROR', message: 'Cannot store the render output', retryable: false });
++    }
++    try {
++      remove(outputDir);
++    } catch (err) {
++      // Windows can hold files open briefly; temp/ is emptied at the next start.
++      logger.warn({ err, jobId }, 'temporary render files not removed');
++    }
++  }
++
++  function launch(attempt: Attempt): void {
++    const outputDir = join(layout.temp, `render-${attempt.jobId}-${attempt.token}`);
++    mkdirSync(outputDir);
++    const child = fork(workerPath, [], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
++    let settle = () => {};
++    const entry: Active = { attempt, child, outputDir, lastSeen: Date.now(), exited: new Promise<void>((resolve) => (settle = resolve)) };
++    active.set(attempt.jobId, entry);
++
++    child.stderr?.on('data', (chunk: Buffer) => logger.warn({ jobId: attempt.jobId, stderr: chunk.toString('utf8').slice(0, 2000) }, 'render worker'));
++    child.on('message', (message: FromWorker) => {
++      entry.lastSeen = Date.now();
++      if (message.type === 'done' || message.type === 'failed') entry.result = message;
++      else queue.beat(attempt.jobId, attempt.token, message.type === 'progress' ? message : undefined);
++    });
++    const ended = () => {
++      if (active.get(attempt.jobId) !== entry) return;
++      finish(entry);
++      settle();
++    };
++    // `close` follows `exit` once pipes are drained; `error` covers a failed start.
++    child.on('close', ended);
++    child.on('error', (err) => {
++      logger.error({ err, jobId: attempt.jobId }, 'render worker error');
++      child.kill('SIGKILL');
++      if (child.pid === undefined) ended();
++    });
++    send(child, { type: 'start', jobId: attempt.jobId, packageFile: attempt.packageFile, outputDir, totalFrames: attempt.totalFrames });
++  }
++
++  function tick(): void {
++    if (stopping) return;
++    try {
++      const at = Date.now();
++      for (const entry of active.values()) {
++        const { jobId, token } = entry.attempt;
++        if (entry.result) continue;
++        if (entry.stopAsked !== undefined) {
++          if (at - entry.stopAsked > cancelGraceMs) entry.child.kill('SIGKILL');
++        } else if (!queue.shouldContinue(jobId, token)) {
++          entry.stopAsked = at;
++          send(entry.child, { type: 'cancel' });
++        } else if (at - entry.lastSeen > heartbeatTimeoutMs) {
++          entry.child.kill('SIGKILL');
++        }
++      }
++      while (active.size < concurrency) {
++        const attempt = queue.claim();
++        if (!attempt) break;
++        try {
++          launch(attempt);
++        } catch (err) {
++          logger.error({ err, jobId: attempt.jobId }, 'cannot start render worker');
++          queue.endAttempt(attempt.jobId, attempt.token, { code: 'WORKER_START_FAILED', message: 'The render worker could not start', retryable: true });
++        }
++      }
++    } catch (err) {
++      logger.error({ err }, 'render queue tick failed');
++    }
++  }
++
++  const timer = setInterval(tick, pollMs);
++
++  return {
++    async stop(): Promise<void> {
++      stopping = true;
++      clearInterval(timer);
++      const entries = [...active.values()];
++      for (const { child } of entries) child.kill('SIGKILL');
++      await Promise.all(entries.map((e) => e.exited));
++      for (const { attempt, outputDir } of entries) {
++        queue.release(attempt.jobId, attempt.token);
++        try {
++          remove(outputDir);
++        } catch (err) {
++          logger.warn({ err }, 'temporary render files not removed');
++        }
++      }
++    },
++  };
++}
+diff --git a/apps/api/src/routes/renders.ts b/apps/api/src/routes/renders.ts
+new file mode 100644
+index 0000000..c5c3a31
+--- /dev/null
++++ b/apps/api/src/routes/renders.ts
+@@ -0,0 +1,51 @@
++import type { FastifyInstance } from 'fastify';
++import type { PageQuery } from '../library.js';
++import type { RenderJob, RenderQueue, RenderStatus } from '../render/jobs.js';
++import { idParams, integer, object, pageOf, pageQuery, string } from './schemas.js';
++
++const nullable = { type: ['string', 'null'] };
++const status = { type: 'string', enum: ['pending', 'queued', 'running', 'completed', 'failed', 'cancelled'] };
++const orNull = (properties: Record<string, unknown>) => ({ ...object(properties), type: ['object', 'null'] });
++const job = object({
++  id: string, packageRecordId: string, status,
++  progress: orNull({ stage: string, framesDone: integer, framesTotal: integer }),
++  attempt: integer, cancelRequested: { type: 'boolean' },
++  error: orNull({ code: string, message: string }),
++  warnings: { type: 'array', items: string },
++  createdAt: string, startedAt: nullable, finishedAt: nullable,
++});
++const recordId = { type: 'string', maxLength: 64 };
++
++/** The `Job` of docs/API_CONTRACT.md. */
++const view = (j: RenderJob) => ({
++  id: j.id,
++  packageRecordId: j.packageRecordId,
++  status: j.status,
++  progress: j.status === 'running' || j.status === 'completed' ? { stage: j.stage, framesDone: j.framesDone, framesTotal: j.totalFrames } : null,
++  attempt: j.attempt,
++  cancelRequested: j.cancelRequested,
++  error: j.errorCode ? { code: j.errorCode, message: j.errorMessage ?? '' } : null,
++  warnings: [] as string[], // Produced by the encode stage (3E).
++  createdAt: j.createdAt,
++  startedAt: j.startedAt,
++  finishedAt: j.finishedAt,
++});
++
++type Id = { id: string };
++type ListQuery = PageQuery & { episodeId?: string; status?: RenderStatus };
++
++export function registerRenders(app: FastifyInstance, queue: RenderQueue): void {
++  app.post<{ Body: { packageRecordId: string } }>('/v1/renders',
++    { schema: { body: object({ packageRecordId: recordId }), response: { 202: job } } },
++    async (r, reply) => reply.code(202).send(view(queue.create(r.body.packageRecordId))));
++  app.get<{ Querystring: ListQuery }>('/v1/renders',
++    { schema: { querystring: object({ ...pageQuery.properties, episodeId: recordId, status }, []), response: { 200: pageOf(job) } } },
++    async (r) => {
++      const page = queue.list(r.query);
++      return { ...page, items: page.items.map(view) };
++    });
++  app.get<{ Params: Id }>('/v1/renders/:id', { schema: { params: idParams, response: { 200: job } } },
++    async (r) => view(queue.get(r.params.id)));
++  app.post<{ Params: Id }>('/v1/renders/:id/cancel', { schema: { params: idParams, response: { 202: job } } },
++    async (r, reply) => reply.code(202).send(view(queue.cancel(r.params.id))));
++}
+diff --git a/apps/api/src/server.ts b/apps/api/src/server.ts
+index 027b00a..58bde31 100644
+--- a/apps/api/src/server.ts
++++ b/apps/api/src/server.ts
+@@ -2,6 +2,8 @@ import { buildApp } from './app.js';
+ import type { Config } from './config.js';
+ import { createLibrary } from './library.js';
+ import { createLogger } from './logger.js';
++import { createRenderQueue } from './render/jobs.js';
++import { startRunner } from './render/runner.js';
+ import { openStorage } from './storage.js';
+ 
+ /** How long open connections get to finish before they are cut. */
+@@ -15,22 +17,33 @@ export interface RunningServer {
+   close(): Promise<void>;
+ }
+ 
+-export async function startServer(config: Config): Promise<RunningServer> {
++export interface ServerOptions {
++  /** The render worker script. Without one, jobs stay queued. */
++  readonly workerPath?: string;
++}
++
++export async function startServer(config: Config, { workerPath }: ServerOptions = {}): Promise<RunningServer> {
+   const storage = openStorage(config.dataDir);
+   let log: ReturnType<typeof createLogger> | undefined;
+   try {
+     log = createLogger(config.logLevel, storage.layout.logFile);
+     const { logger } = log;
+     createLibrary(storage.db, storage.layout, logger).reconcile();
++    const queue = createRenderQueue(storage.db, storage.layout);
++    const { interrupted } = queue.recover();
++    if (interrupted > 0) logger.warn({ interrupted }, 'recovered interrupted render jobs');
+     const app = buildApp({ db: storage.db, logger, layout: storage.layout });
+     const url = await app.listen({ host: config.host, port: config.port });
+     logger.info({ url, dataDir: storage.layout.root, schemaVersion: storage.migration.version, migrationsApplied: storage.migration.applied }, 'CAS API ready');
++    const runner = workerPath ? startRunner({ queue, layout: storage.layout, logger, workerPath }) : undefined;
++    if (!runner) logger.warn('no render worker is installed yet; render jobs stay queued');
+ 
+     let closing: Promise<void> | undefined;
+     const close = async () => {
+       // A client that connects and never completes a request would keep close() waiting.
+       const cut = setTimeout(() => app.server.closeAllConnections(), CLOSE_GRACE_MS);
+       try {
++        await runner?.stop();
+         await app.close();
+       } finally {
+         clearTimeout(cut);
+diff --git a/docs/API_CONTRACT.md b/docs/API_CONTRACT.md
+index 8e5fbb0..a54a3f9 100644
+--- a/docs/API_CONTRACT.md
++++ b/docs/API_CONTRACT.md
+@@ -36,11 +36,13 @@ Clients should branch on `code`, not `message`.
+ }
+ ```
+ 
+-## Projects, episodes, packages (3B, implemented) and renders (planned)
++## Projects, episodes, packages (3B) and renders (3C), implemented
+ - IDs are UUIDs. `cursor` is the opaque value from `nextCursor`; `limit` defaults to 50.
+ - Request values are not type-coerced.
+ - Error codes: `409 EPISODE_NUMBER_TAKEN`, `409 PACKAGE_VERSION_CONFLICT`, `422 PACKAGE_INVALID` with `report: { valid, schemaVersion, validatorVersion, packageHash, errors: Issue[], warnings: Issue[], stats }`.
+-- Deletes remove the files too. Refusing while a render job is active arrives with 3C.
++- Deletes remove the files too. They answer `409 RENDER_IN_PROGRESS` while a job is running; waiting jobs are deleted with their episode.
++- Renders: `409 RENDER_FINISHED` on cancelling a completed, failed or cancelled job. Until the 3D worker exists, jobs stay `queued`. `progress` is null unless the job is running or completed. `warnings` is empty until 3E.
++- Job history is listed oldest first. A failed job is retried by creating a new one.
+ 
+ Shared types. IDs are server-generated strings; times are ISO 8601 UTC.
+ ```ts
+@@ -69,7 +71,7 @@ type Job = {
+ | 3B | `POST /v1/projects` | `{ name: 1..200, description?: 0..2000 }` | `201 Project` |
+ | 3B | `GET /v1/projects/:projectId` | — | `200 Project & { episodes: Episode[] }` |
+ | 3B | `PATCH /v1/projects/:projectId` | `{ name?, description? }`, at least one | `200 Project` |
+-| 3B | `DELETE /v1/projects/:projectId` | — | `204`; `409` while a job is active (from 3C) |
++| 3B | `DELETE /v1/projects/:projectId` | — | `204`; `409` while a job is running |
+ | 3B | `GET /v1/projects/:projectId/episodes` | page query | `200 Page<Episode>` |
+ | 3B | `POST /v1/projects/:projectId/episodes` | `{ number: 1..9999, title: 1..200, description? }` | `201 Episode`; `409` number taken |
+ | 3B | `GET`, `PATCH`, `DELETE /v1/episodes/:episodeId` | as for projects | `200`, `200`, `204` |
+diff --git a/docs/PHASE_3_PLAN.md b/docs/PHASE_3_PLAN.md
+index 331f365..844cc35 100644
+--- a/docs/PHASE_3_PLAN.md
++++ b/docs/PHASE_3_PLAN.md
+@@ -1,6 +1,6 @@
+ # Phase 3 Plan — Local Production Backend and Render Engine
+ 
+-Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C–3F are design only.**
++Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C implemented without new automated tests (owner request). 3D–3F are design only.**
+ 
+ ## Audit summary (base commit `0b8c43c`)
+ 
+@@ -38,7 +38,9 @@ Missing before this phase: any API, database, storage, queue, worker or encoder.
+ - **Not done: automated tests**, including hostile-archive fixtures. ADR-006 opens uploads only once the validator is "complete and tested", so this is a required follow-up.
+ - The SVG attribute allowlist (`package/svg.ts`) did not exist before; it needs owner approval. `characters/` and `assets/` are reserved for Phase 4.
+ 
+-## 3C — Render queue
++## 3C — Render queue (implemented)
++Code: `apps/api/src/render/`. No worker ships yet, so jobs stay `queued`. Concurrency is fixed at 1. A clean shutdown requeues the running job without using up an attempt. **Not done: automated tests** for the queue, runner and routes.
++
+ - Table `render_jobs`: status, progress, attempt, cancel flag, worker token, heartbeat, error code, timestamps.
+ - `pending` = created, not yet checked; `queued` = ready. Then `running` → `completed` | `failed` | `cancelled`. A queued job cancels at once; a running one through the flag.
+ - One worker by default. A claim is a single conditional update. Every worker write carries its token, so a stale worker cannot change a job.
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index e5332bf..a6eb1ca 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -35,7 +35,7 @@ Status updated: 2026-12-27. Phase closure is recorded in [MILESTONE_CLOSURE.md](
+ - [x] Audio Engine A0–A7 accepted and closed by owner
+ 
+ ## Phase 3 — Local Production Backend & Render Engine
+-Plan and status: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). 3A (backend foundation) is merged; 3B (persistence and import) is implemented without new automated tests, awaiting acceptance. The items below are still open.
++Plan and status: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). 3A (backend foundation) is merged; 3B (persistence and import) is implemented without new automated tests; 3C (render queue) likewise. The items below are still open.
+ 
+ - [ ] Local API for projects, episodes, packages and render jobs
+ - [ ] Persistent project and asset storage

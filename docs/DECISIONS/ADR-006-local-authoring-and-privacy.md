@@ -56,3 +56,10 @@ The owner's A4 instructions ask for voice-over ingestion in Studio without a bac
 - This is not the package or media upload of the upload gate: nothing crosses a server, and the only untrusted parser involved is the bounds-checked WAV reader. Studio still opens no user-supplied package.
 - Limitation: recordings and built versions live in the tab. Version numbers restart after a reload, so only the CLI's `build/v<N>/` is a durable record.
 - Phase 3: the API stores the base package and recordings and calls the same `planBuild` and `buildPackage`, and owns version numbers.
+
+## Amendment: MP3 voice-over in Studio
+Requested by the owner. This supersedes the MP3 deferral in "Audio input" for Studio only.
+
+- Studio decodes MP3 with the browser's decoder and encodes 48 kHz, 16-bit PCM WAV before ingestion. Mono stays mono. Input is limited to 25 MB and 10 minutes.
+- Packages, `packages/authoring`, the CLI and the runtime still accept only the WAV of `PACKAGE_SPEC.md` section 11. The contract does not change.
+- Decoders differ between browsers, so converting the same MP3 elsewhere may not give the same bytes. The WAV in the built package is the source of truth; Studio offers it for download.

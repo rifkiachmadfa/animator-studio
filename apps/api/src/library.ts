@@ -11,6 +11,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Db } from './db/database.js';
 import { ApiError } from './errors.js';
 import { validatePackage } from './package/validate.js';
+import { createRenderQueue } from './render/jobs.js';
 import type { DataLayout } from './paths.js';
 
 export interface Project { id: string; name: string; description: string; createdAt: string; updatedAt: string }
@@ -38,6 +39,11 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
   const projectDir = (id: string) => join(layout.projects, id);
   const episodeDir = (projectId: string, id: string) => join(projectDir(projectId), 'episodes', id);
   const now = () => new Date().toISOString();
+  const renders = createRenderQueue(db, layout);
+  /** A worker may be reading the package or writing next to it. */
+  const assertNotRendering = (where: Parameters<typeof renders.hasRunning>[0]) => {
+    if (renders.hasRunning(where)) throw new ApiError(409, 'RENDER_IN_PROGRESS', 'Cancel the running render first');
+  };
 
   function writeJson(file: string, value: unknown): void {
     const temporary = join(layout.temp, `${randomUUID()}.json`);
@@ -154,6 +160,7 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
     },
     deleteProject(id: string): void {
       project(id);
+      assertNotRendering({ projectId: id });
       db.prepare('DELETE FROM projects WHERE id = ?').run(id);
       rmSync(projectDir(id), { recursive: true, force: true, maxRetries: 3 });
     },
@@ -184,6 +191,7 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
     },
     deleteEpisode(id: string): void {
       const current = episode(id);
+      assertNotRendering({ episodeId: id });
       db.prepare('DELETE FROM episodes WHERE id = ?').run(id);
       rmSync(episodeDir(current.projectId, id), { recursive: true, force: true, maxRetries: 3 });
     },

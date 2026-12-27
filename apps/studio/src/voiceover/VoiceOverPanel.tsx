@@ -7,6 +7,7 @@ import { buildPackage, planBuild, type BuildReport } from '@cas/authoring';
 import type { RuntimePackage } from '@cas/scene-runtime';
 import { useEffect, useRef, useState } from 'react';
 import type { Authoring } from '../authoring/useAuthoring.js';
+import { toVoiceWav } from './convert.js';
 
 const field = 'w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-2 text-sm';
 const button = 'rounded-md px-4 py-2 text-sm font-medium disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-sky-400';
@@ -20,7 +21,7 @@ interface Props {
 
 export function VoiceOverPanel({ pkg, authoring }: Props) {
   const [sceneId, setSceneId] = useState('');
-  const [file, setFile] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  const [file, setFile] = useState<{ name: string; bytes: Uint8Array; converted: boolean } | null>(null);
   const [startFrame, setStartFrame] = useState(0);
   const [source, setSource] = useState('');
   const [license, setLicense] = useState('');
@@ -31,6 +32,9 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState('');
   const picker = useRef<HTMLInputElement>(null);
+  /** Decoding takes a while; only the latest choice may be applied. */
+  const choice = useRef(0);
+  const [converting, setConverting] = useState(false);
 
   const target = sceneId || pkg?.scenes[0]?.id || '';
 
@@ -58,19 +62,38 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
   }, [file, target, startFrame, source, license, applied, pkg]);
 
   async function choose(chosen: File | undefined) {
+    const id = ++choice.current;
     setFile(null);
+    setConverting(false);
     setDone('');
     setError('');
     if (!chosen) return;
     if (chosen.size > MAX_WAV_BYTES) return setError('The file is larger than 120 MB.');
+    setConverting(true);
     try {
-      setFile({ name: chosen.name, bytes: new Uint8Array(await chosen.arrayBuffer()) });
+      const voice = await toVoiceWav(new Uint8Array(await chosen.arrayBuffer()));
+      if (id === choice.current) setFile({ name: chosen.name, ...voice });
     } catch (e) {
-      setError(message(e));
+      if (id === choice.current) setError(message(e));
+    } finally {
+      if (id === choice.current) setConverting(false);
     }
   }
 
+  /** The exact bytes CAS uses, for tools outside the tab such as the authoring CLI. */
+  function download() {
+    if (!file) return;
+    const url = URL.createObjectURL(new Blob([new Uint8Array(file.bytes)], { type: 'audio/wav' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name.replace(/\.[^.]*$/, '') + '.wav';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
   function clear() {
+    choice.current++;
+    setConverting(false);
     setFile(null);
     setSource('');
     setLicense('');
@@ -100,14 +123,14 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
   return (
     <section aria-label="Voice-over" className="space-y-3 text-sm">
       <h2 className="text-base font-semibold">Voice-over</h2>
-      <p className="text-neutral-400">48 kHz PCM WAV, 16 or 24 bit. The file stays in this browser tab; reloading discards your changes.</p>
+      <p className="text-neutral-400">MP3, or 48 kHz PCM WAV (16 or 24 bit). MP3 is converted to WAV in this browser. The file stays in this browser tab; reloading discards your changes.</p>
       <label className="block">Voice-over scene
         <select className={field} value={target} disabled={!pkg} onChange={(e) => { setSceneId(e.target.value); clear(); setDone(''); }}>
           {pkg?.scenes.map((s) => <option key={s.id} value={s.id}>{s.id}{applied.has(s.id) ? ' (has voice-over)' : ''}</option>)}
         </select>
       </label>
       <label className="block">Recording
-        <input ref={picker} type="file" accept=".wav,audio/wav" className={field} disabled={!pkg} onChange={(e) => void choose(e.target.files?.[0])} />
+        <input ref={picker} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" className={field} disabled={!pkg} onChange={(e) => void choose(e.target.files?.[0])} />
       </label>
       <label className="block">Start frame
         <input type="number" min={0} step={1} className={field} value={startFrame} onChange={(e) => setStartFrame(Math.max(0, Math.trunc(Number(e.target.value))))} />
@@ -120,6 +143,13 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
       </label>
 
       {error && <p role="alert" className="rounded-md border border-red-800 bg-red-950 p-3">{error}</p>}
+      {converting && <p role="status" className="text-neutral-400">Reading the recording…</p>}
+      {file?.converted && (
+        <p className="text-neutral-400">
+          Converted to 48 kHz, 16 bit WAV.{' '}
+          <button type="button" className="underline" onClick={download}>Download WAV</button>
+        </p>
+      )}
       {done && <p role="status" className="text-sky-400">{done}</p>}
 
       {plan && change && (

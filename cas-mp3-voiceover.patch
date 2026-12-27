@@ -1,0 +1,220 @@
+diff --git a/apps/studio/src/voiceover/VoiceOverPanel.tsx b/apps/studio/src/voiceover/VoiceOverPanel.tsx
+index 604afc8..0a0b94c 100644
+--- a/apps/studio/src/voiceover/VoiceOverPanel.tsx
++++ b/apps/studio/src/voiceover/VoiceOverPanel.tsx
+@@ -7,6 +7,7 @@ import { buildPackage, planBuild, type BuildReport } from '@cas/authoring';
+ import type { RuntimePackage } from '@cas/scene-runtime';
+ import { useEffect, useRef, useState } from 'react';
+ import type { Authoring } from '../authoring/useAuthoring.js';
++import { toVoiceWav } from './convert.js';
+ 
+ const field = 'w-full rounded-md border border-neutral-700 bg-neutral-900 px-2 py-2 text-sm';
+ const button = 'rounded-md px-4 py-2 text-sm font-medium disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-sky-400';
+@@ -20,7 +21,7 @@ interface Props {
+ 
+ export function VoiceOverPanel({ pkg, authoring }: Props) {
+   const [sceneId, setSceneId] = useState('');
+-  const [file, setFile] = useState<{ name: string; bytes: Uint8Array } | null>(null);
++  const [file, setFile] = useState<{ name: string; bytes: Uint8Array; converted: boolean } | null>(null);
+   const [startFrame, setStartFrame] = useState(0);
+   const [source, setSource] = useState('');
+   const [license, setLicense] = useState('');
+@@ -31,6 +32,9 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
+   const [busy, setBusy] = useState(false);
+   const [done, setDone] = useState('');
+   const picker = useRef<HTMLInputElement>(null);
++  /** Decoding takes a while; only the latest choice may be applied. */
++  const choice = useRef(0);
++  const [converting, setConverting] = useState(false);
+ 
+   const target = sceneId || pkg?.scenes[0]?.id || '';
+ 
+@@ -58,19 +62,38 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
+   }, [file, target, startFrame, source, license, applied, pkg]);
+ 
+   async function choose(chosen: File | undefined) {
++    const id = ++choice.current;
+     setFile(null);
++    setConverting(false);
+     setDone('');
+     setError('');
+     if (!chosen) return;
+     if (chosen.size > MAX_WAV_BYTES) return setError('The file is larger than 120 MB.');
++    setConverting(true);
+     try {
+-      setFile({ name: chosen.name, bytes: new Uint8Array(await chosen.arrayBuffer()) });
++      const voice = await toVoiceWav(new Uint8Array(await chosen.arrayBuffer()));
++      if (id === choice.current) setFile({ name: chosen.name, ...voice });
+     } catch (e) {
+-      setError(message(e));
++      if (id === choice.current) setError(message(e));
++    } finally {
++      if (id === choice.current) setConverting(false);
+     }
+   }
+ 
++  /** The exact bytes CAS uses, for tools outside the tab such as the authoring CLI. */
++  function download() {
++    if (!file) return;
++    const url = URL.createObjectURL(new Blob([new Uint8Array(file.bytes)], { type: 'audio/wav' }));
++    const link = document.createElement('a');
++    link.href = url;
++    link.download = file.name.replace(/\.[^.]*$/, '') + '.wav';
++    link.click();
++    setTimeout(() => URL.revokeObjectURL(url), 0);
++  }
++
+   function clear() {
++    choice.current++;
++    setConverting(false);
+     setFile(null);
+     setSource('');
+     setLicense('');
+@@ -100,14 +123,14 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
+   return (
+     <section aria-label="Voice-over" className="space-y-3 text-sm">
+       <h2 className="text-base font-semibold">Voice-over</h2>
+-      <p className="text-neutral-400">48 kHz PCM WAV, 16 or 24 bit. The file stays in this browser tab; reloading discards your changes.</p>
++      <p className="text-neutral-400">MP3, or 48 kHz PCM WAV (16 or 24 bit). MP3 is converted to WAV in this browser. The file stays in this browser tab; reloading discards your changes.</p>
+       <label className="block">Voice-over scene
+         <select className={field} value={target} disabled={!pkg} onChange={(e) => { setSceneId(e.target.value); clear(); setDone(''); }}>
+           {pkg?.scenes.map((s) => <option key={s.id} value={s.id}>{s.id}{applied.has(s.id) ? ' (has voice-over)' : ''}</option>)}
+         </select>
+       </label>
+       <label className="block">Recording
+-        <input ref={picker} type="file" accept=".wav,audio/wav" className={field} disabled={!pkg} onChange={(e) => void choose(e.target.files?.[0])} />
++        <input ref={picker} type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" className={field} disabled={!pkg} onChange={(e) => void choose(e.target.files?.[0])} />
+       </label>
+       <label className="block">Start frame
+         <input type="number" min={0} step={1} className={field} value={startFrame} onChange={(e) => setStartFrame(Math.max(0, Math.trunc(Number(e.target.value))))} />
+@@ -120,6 +143,13 @@ export function VoiceOverPanel({ pkg, authoring }: Props) {
+       </label>
+ 
+       {error && <p role="alert" className="rounded-md border border-red-800 bg-red-950 p-3">{error}</p>}
++      {converting && <p role="status" className="text-neutral-400">Reading the recording…</p>}
++      {file?.converted && (
++        <p className="text-neutral-400">
++          Converted to 48 kHz, 16 bit WAV.{' '}
++          <button type="button" className="underline" onClick={download}>Download WAV</button>
++        </p>
++      )}
+       {done && <p role="status" className="text-sky-400">{done}</p>}
+ 
+       {plan && change && (
+diff --git a/apps/studio/src/voiceover/convert.ts b/apps/studio/src/voiceover/convert.ts
+new file mode 100644
+index 0000000..3e9016c
+--- /dev/null
++++ b/apps/studio/src/voiceover/convert.ts
+@@ -0,0 +1,68 @@
++/**
++ * Turns a chosen recording into the only voice-over format a package holds (PACKAGE_SPEC
++ * section 11). MP3 is decoded and resampled by the browser; anything else is passed on
++ * unchanged, so the WAV reader still accepts or rejects it.
++ */
++import { MAX_SOURCE_SAMPLES, SAMPLE_RATE } from '@cas/audio';
++
++/** 10 minutes at 320 kbit/s is about 24 MB. Bounds the memory that decoding can take. */
++export const MAX_MP3_BYTES = 25 * 1_048_576;
++
++/** An ID3 tag, or an MPEG audio layer III frame header. The file name is not trusted. */
++export function isMp3(bytes: Uint8Array): boolean {
++  if (bytes.length < 3) return false;
++  if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return true;
++  return bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0 && (bytes[1]! & 0x06) === 0x02;
++}
++
++/** 16-bit PCM WAV at 48 kHz from one or two channels of equal length. */
++export function encodeWav(channels: readonly Float32Array[]): Uint8Array {
++  const count = channels.length;
++  const length = channels[0]?.length ?? 0;
++  const dataSize = length * count * 2;
++  const bytes = new Uint8Array(44 + dataSize);
++  const view = new DataView(bytes.buffer);
++  const text = (at: number, value: string) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
++
++  text(0, 'RIFF');
++  view.setUint32(4, 36 + dataSize, true);
++  text(8, 'WAVE');
++  text(12, 'fmt ');
++  view.setUint32(16, 16, true);
++  view.setUint16(20, 1, true);
++  view.setUint16(22, count, true);
++  view.setUint32(24, SAMPLE_RATE, true);
++  view.setUint32(28, SAMPLE_RATE * count * 2, true);
++  view.setUint16(32, count * 2, true);
++  view.setUint16(34, 16, true);
++  text(36, 'data');
++  view.setUint32(40, dataSize, true);
++
++  let at = 44;
++  for (let i = 0; i < length; i++) {
++    for (const channel of channels) {
++      view.setInt16(at, Math.max(-32_768, Math.min(32_767, Math.round(channel[i]! * 32_768))), true);
++      at += 2;
++    }
++  }
++  return bytes;
++}
++
++export async function toVoiceWav(bytes: Uint8Array): Promise<{ bytes: Uint8Array; converted: boolean }> {
++  if (!isMp3(bytes)) return { bytes, converted: false };
++  if (bytes.byteLength > MAX_MP3_BYTES) throw new Error('The MP3 file is larger than 25 MB.');
++
++  // decodeAudioData resamples to the context's rate. It detaches its input, hence the copy.
++  const context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
++  let audio: AudioBuffer;
++  try {
++    audio = await context.decodeAudioData(new Uint8Array(bytes).buffer);
++  } catch {
++    throw new Error('This MP3 file could not be decoded. Export it again and retry.');
++  }
++  if (audio.length > MAX_SOURCE_SAMPLES) throw new Error('The recording is longer than 10 minutes.');
++  if (audio.numberOfChannels > 2) throw new Error('Only mono and stereo recordings are accepted.');
++
++  const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
++  return { bytes: encodeWav(channels), converted: true };
++}
+diff --git a/apps/studio/tests/convert.test.ts b/apps/studio/tests/convert.test.ts
+new file mode 100644
+index 0000000..156d37e
+--- /dev/null
++++ b/apps/studio/tests/convert.test.ts
+@@ -0,0 +1,22 @@
++import { parseWav } from '@cas/audio';
++import { describe, expect, it } from 'vitest';
++import { encodeWav, isMp3 } from '../src/voiceover/convert.js';
++
++describe('voice-over conversion', () => {
++  it('writes a WAV that the package reader accepts, clipping out-of-range samples', () => {
++    const wav = parseWav(encodeWav([Float32Array.of(0, 0.5, 2), Float32Array.of(0, -0.5, -2)]));
++    expect([wav.channels, wav.bitsPerSample, wav.length]).toEqual([2, 16, 3]);
++    const left = new Float64Array(3);
++    const right = new Float64Array(3);
++    wav.read(0, 3, left, right, 0);
++    expect([...left]).toEqual([0, 0.5, 32_767 / 32_768]);
++    expect([...right]).toEqual([0, -0.5, -1]);
++  });
++
++  it('recognises MP3 by content, not WAV or AAC', () => {
++    expect(isMp3(Uint8Array.of(0x49, 0x44, 0x33, 4))).toBe(true);
++    expect(isMp3(Uint8Array.of(0xff, 0xfb, 0x90))).toBe(true);
++    expect(isMp3(encodeWav([new Float32Array(1)]))).toBe(false);
++    expect(isMp3(Uint8Array.of(0xff, 0xf1, 0x50))).toBe(false); // AAC (ADTS)
++  });
++});
+diff --git a/docs/DECISIONS/ADR-006-local-authoring-and-privacy.md b/docs/DECISIONS/ADR-006-local-authoring-and-privacy.md
+index bac9ad5..f48be83 100644
+--- a/docs/DECISIONS/ADR-006-local-authoring-and-privacy.md
++++ b/docs/DECISIONS/ADR-006-local-authoring-and-privacy.md
+@@ -56,3 +56,10 @@ The owner's A4 instructions ask for voice-over ingestion in Studio without a bac
+ - This is not the package or media upload of the upload gate: nothing crosses a server, and the only untrusted parser involved is the bounds-checked WAV reader. Studio still opens no user-supplied package.
+ - Limitation: recordings and built versions live in the tab. Version numbers restart after a reload, so only the CLI's `build/v<N>/` is a durable record.
+ - Phase 3: the API stores the base package and recordings and calls the same `planBuild` and `buildPackage`, and owns version numbers.
++
++## Amendment: MP3 voice-over in Studio
++Requested by the owner. This supersedes the MP3 deferral in "Audio input" for Studio only.
++
++- Studio decodes MP3 with the browser's decoder and encodes 48 kHz, 16-bit PCM WAV before ingestion. Mono stays mono. Input is limited to 25 MB and 10 minutes.
++- Packages, `packages/authoring`, the CLI and the runtime still accept only the WAV of `PACKAGE_SPEC.md` section 11. The contract does not change.
++- Decoders differ between browsers, so converting the same MP3 elsewhere may not give the same bytes. The WAV in the built package is the source of truth; Studio offers it for download.

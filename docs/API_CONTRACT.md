@@ -36,11 +36,13 @@ Clients should branch on `code`, not `message`.
 }
 ```
 
-## Projects, episodes, packages (3B, implemented) and renders (planned)
+## Projects, episodes, packages (3B) and renders (3C), implemented
 - IDs are UUIDs. `cursor` is the opaque value from `nextCursor`; `limit` defaults to 50.
 - Request values are not type-coerced.
 - Error codes: `409 EPISODE_NUMBER_TAKEN`, `409 PACKAGE_VERSION_CONFLICT`, `422 PACKAGE_INVALID` with `report: { valid, schemaVersion, validatorVersion, packageHash, errors: Issue[], warnings: Issue[], stats }`.
-- Deletes remove the files too. Refusing while a render job is active arrives with 3C.
+- Deletes remove the files too. They answer `409 RENDER_IN_PROGRESS` while a job is running; waiting jobs are deleted with their episode.
+- Renders: `409 RENDER_FINISHED` on cancelling a completed, failed or cancelled job. Until the 3D worker exists, jobs stay `queued`. `progress` is null unless the job is running or completed. `warnings` is empty until 3E.
+- Job history is listed oldest first. A failed job is retried by creating a new one.
 
 Shared types. IDs are server-generated strings; times are ISO 8601 UTC.
 ```ts
@@ -69,7 +71,7 @@ type Job = {
 | 3B | `POST /v1/projects` | `{ name: 1..200, description?: 0..2000 }` | `201 Project` |
 | 3B | `GET /v1/projects/:projectId` | — | `200 Project & { episodes: Episode[] }` |
 | 3B | `PATCH /v1/projects/:projectId` | `{ name?, description? }`, at least one | `200 Project` |
-| 3B | `DELETE /v1/projects/:projectId` | — | `204`; `409` while a job is active (from 3C) |
+| 3B | `DELETE /v1/projects/:projectId` | — | `204`; `409` while a job is running |
 | 3B | `GET /v1/projects/:projectId/episodes` | page query | `200 Page<Episode>` |
 | 3B | `POST /v1/projects/:projectId/episodes` | `{ number: 1..9999, title: 1..200, description? }` | `201 Episode`; `409` number taken |
 | 3B | `GET`, `PATCH`, `DELETE /v1/episodes/:episodeId` | as for projects | `200`, `200`, `204` |

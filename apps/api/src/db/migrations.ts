@@ -72,6 +72,34 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX assets_sha256 ON assets (sha256);
     `,
   },
+  {
+    version: 3,
+    name: 'render_jobs',
+    sql: `
+      CREATE TABLE render_jobs (
+        id                TEXT PRIMARY KEY,
+        episode_id        TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+        package_record_id TEXT NOT NULL REFERENCES packages(id) ON DELETE CASCADE,
+        status            TEXT NOT NULL CHECK (status IN ('pending', 'queued', 'running', 'completed', 'failed', 'cancelled')),
+        stage             TEXT NOT NULL DEFAULT 'prepare' CHECK (stage IN ('prepare', 'frames', 'audio', 'encode', 'validate')),
+        frames_done       INTEGER NOT NULL DEFAULT 0,
+        total_frames      INTEGER NOT NULL,
+        attempt           INTEGER NOT NULL DEFAULT 0,
+        max_attempts      INTEGER NOT NULL,
+        cancel_requested  INTEGER NOT NULL DEFAULT 0,
+        worker_token      TEXT,
+        heartbeat_at      TEXT,
+        error_code        TEXT,
+        error_message     TEXT,
+        created_at        TEXT NOT NULL,
+        updated_at        TEXT NOT NULL,
+        started_at        TEXT,
+        finished_at       TEXT
+      ) STRICT;
+      CREATE INDEX render_jobs_status ON render_jobs (status);
+      CREATE INDEX render_jobs_episode ON render_jobs (episode_id);
+    `,
+  },
 ];
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');
