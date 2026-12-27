@@ -24,4 +24,4 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/REPOSITORY_STRUCTURE.
 
 ## Development status
 
-This repository currently contains architecture, contracts, and scaffolding. It is **not yet a functioning renderer or finished editor**. Implement each milestone in the roadmap and keep the package contract backward-compatible.
+**Current milestone status (2026-12-27):** Phase 0/Foundation, Phase 1/Package Foundation, Phase 2/Studio & Runtime, and Audio Engine A0–A7 are **closed by owner acceptance**. Phase 3 is the next active milestone. See [`docs/MILESTONE_CLOSURE.md`](docs/MILESTONE_CLOSURE.md) for the closure record and accepted limitations.
