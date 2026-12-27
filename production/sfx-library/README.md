@@ -12,6 +12,8 @@
 ## Sounds
 Seven synthesised sounds, copied byte for byte from `cas-first-horror/audio/`. Source and license are those recorded for the sample: "Original work created for CAS Studio". **The owner must confirm that he holds the rights to distribute them for commercial use.**
 
+Also 16 third-party CC0 recordings (footsteps, wood creaks, doors, key in lock), converted to 48 kHz 24-bit WAV. Not yet approved by ear.
+
 ## Licenses
 Allowed ids: `cas-original`, `cc0-1.0`, `cc-by-4.0` (attribution required), `custom` (terms stated and proven). Every entry needs commercial use. A `public` catalog also needs redistribution of the raw file; other sounds belong in a `private` library outside this repository, used with `--library`.
 

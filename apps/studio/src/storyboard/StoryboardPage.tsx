@@ -13,6 +13,7 @@ import { LibraryPicker } from './LibraryPicker.js';
 import { VoiceOverUpload } from './VoiceOverUpload.js';
 import { fitAudio, totalFrames, updateElement, updateScene } from './model.js';
 import { SceneList } from './SceneList.js';
+import { SfxLibrary } from './SfxLibrary.js';
 import { CueInspector } from './timeline/CueInspector.js';
 import type { ItemRef } from './timeline/model.js';
 import { Timeline } from './timeline/Timeline.js';
@@ -151,6 +152,9 @@ function Editor({ projectId, record, saved }: { projectId: string; record: Packa
             <LibraryPicker projectId={projectId} sceneId={selected} stage={stage} composed={composed} change={change} select={selectElement} />
             <hr className="border-line" />
             <VoiceOverUpload key={selected} sceneId={selected} fps={fps} assets={assets} change={change} />
+            <hr className="border-line" />
+            <SfxLibrary sceneId={selected} fps={fps} frames={draft.scenes.find((x) => x.data.id === selected)!.data.durationFrames}
+              assets={assets} change={change} />
             <hr className="border-line" />
             {cue ? (
               <CueInspector key={`${selected}/${cue.list}/${cue.id}`} draft={draft} sceneId={selected} item={cue} fps={fps}

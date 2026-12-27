@@ -1,6 +1,6 @@
 # Third-party attribution and licensing
 
-The SFX library (`production/sfx-library/`) records source, license and proof for each sound in `catalog.json`. It currently holds only sounds synthesised for CAS Studio, with no third-party audio.
+The SFX library (`production/sfx-library/`) records source, license and proof for each sound in `catalog.json`. It holds sounds synthesised for CAS Studio and third-party CC0 recordings.
 
 The source project `artemnovitckii/claude-animation-skills` declares an MIT License. If CAS copies or adapts source files from it, include the original copyright and permission notice in the distribution and identify modified files where practical.
 

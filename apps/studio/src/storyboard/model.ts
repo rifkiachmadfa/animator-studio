@@ -243,3 +243,24 @@ export function addVoiceOver(draft: Draft, sceneId: string, sound: SoundAddition
     sounds: [...next.sounds.filter((s) => s.id !== sound.id), sound],
   };
 }
+
+/**
+ * Adds a library sound as a cue on the sfx bus. The scene keeps its length: a sound
+ * that is too long is cut at the end, and a loop fills the rest of the scene.
+ */
+export function addSfx(
+  draft: Draft, sceneId: string, sound: SoundAddition, frames: number, startFrame: number, gainDb: number, loop: boolean,
+): Draft {
+  const scene = draft.scenes.find((s) => s.data.id === sceneId)?.data;
+  if (!scene || startFrame < 0 || startFrame >= scene.durationFrames) return draft;
+  const room = scene.durationFrames - startFrame;
+  const used = new Set([...draft.audio, ...draft.scenes.flatMap((s) => s.data.audio)].map((a) => a.id));
+  const cue: AudioCue = {
+    id: uniqueId(`sfx-${sceneId}`, used), assetId: sound.id, bus: 'sfx', startFrame,
+    durationFrames: loop ? room : Math.min(frames, room),
+    ...(gainDb ? { gainDb } : {}),
+    ...(loop ? { loop } : {}),
+  };
+  const next = updateScene(draft, sceneId, (s) => ({ ...s, audio: [...s.audio, cue] }));
+  return { ...next, sounds: [...next.sounds.filter((s) => s.id !== sound.id), sound] };
+}

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0.0",
-  "libraryVersion": 1,
+  "libraryVersion": 2,
   "visibility": "public",
   "categories": [
     {
@@ -335,6 +335,643 @@
             "redistribution": true,
             "attributionRequired": false,
             "proof": "cas-first-horror/README.md (sections Audio and Licensing) and cas-first-horror/assets.json"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-carpet-01",
+      "name": "Footstep carpet 1",
+      "description": "Single recorded footstep, carpet.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "carpet",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-carpet-01/v1.wav",
+          "sha256": "f0f16a48995ca5f1036c64b9cec83fda3d2ed90b10af102915e6f3f35e352370",
+          "bytes": 24136,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 8011,
+          "duration": 0.16689583333333333,
+          "peakDbfs": -1.49,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-carpet-02",
+      "name": "Footstep carpet 2",
+      "description": "Single recorded footstep, carpet.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "carpet",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-carpet-02/v1.wav",
+          "sha256": "a04ed3495188474a6b9d85fbd874a255c8826481be4aab6e32d639948a99eee0",
+          "bytes": 20536,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 6811,
+          "duration": 0.14189583333333333,
+          "peakDbfs": -1.59,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-carpet-03",
+      "name": "Footstep carpet 3",
+      "description": "Single recorded footstep, carpet.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "carpet",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-carpet-03/v1.wav",
+          "sha256": "a04ed3495188474a6b9d85fbd874a255c8826481be4aab6e32d639948a99eee0",
+          "bytes": 20536,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 6811,
+          "duration": 0.14189583333333333,
+          "peakDbfs": -1.59,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-carpet-04",
+      "name": "Footstep carpet 4",
+      "description": "Single recorded footstep, carpet.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "carpet",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-carpet-04/v1.wav",
+          "sha256": "c809eda70b36f2b707131f1d37aaa91324b0a330efa582f25bea121f72b01c65",
+          "bytes": 20536,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 6811,
+          "duration": 0.14189583333333333,
+          "peakDbfs": -1.48,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-carpet-05",
+      "name": "Footstep carpet 5",
+      "description": "Single recorded footstep, carpet.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "carpet",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-carpet-05/v1.wav",
+          "sha256": "c809eda70b36f2b707131f1d37aaa91324b0a330efa582f25bea121f72b01c65",
+          "bytes": 20536,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 6811,
+          "duration": 0.14189583333333333,
+          "peakDbfs": -1.48,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-wood-01",
+      "name": "Footstep wood 1",
+      "description": "Single recorded footstep, wood.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "wood",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-wood-01/v1.wav",
+          "sha256": "dd3dd04aea3e909a0469537287f598cbce9b5755cf9d538dc9947a181aec34ce",
+          "bytes": 39184,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 13027,
+          "duration": 0.27139583333333334,
+          "peakDbfs": -1.5,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-wood-02",
+      "name": "Footstep wood 2",
+      "description": "Single recorded footstep, wood.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "wood",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-wood-02/v1.wav",
+          "sha256": "179d3067135030b6dd6c68a2a4b10f6380e979806ab2ec15fcf2125394630234",
+          "bytes": 35910,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 11936,
+          "duration": 0.24866666666666667,
+          "peakDbfs": -1.93,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-wood-03",
+      "name": "Footstep wood 3",
+      "description": "Single recorded footstep, wood.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "wood",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-wood-03/v1.wav",
+          "sha256": "b3a9a73b427eade83f71a5c708c3306336bd28e20c271eb536158dc4a451d690",
+          "bytes": 35886,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 11928,
+          "duration": 0.2485,
+          "peakDbfs": -2.44,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-wood-04",
+      "name": "Footstep wood 4",
+      "description": "Single recorded footstep, wood.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "wood",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-wood-04/v1.wav",
+          "sha256": "50b0a81e4de4a9243e0280662e4777ba889768a3cd9dba086d30ec7cc713de8f",
+          "bytes": 35904,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 11934,
+          "duration": 0.248625,
+          "peakDbfs": -1.5,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-footstep-wood-05",
+      "name": "Footstep wood 5",
+      "description": "Single recorded footstep, wood.",
+      "category": "footsteps",
+      "tags": [
+        "footstep",
+        "wood",
+        "hotel"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-footstep-wood-05/v1.wav",
+          "sha256": "b9f5e1672a8ffc30bbfbc30a6381e145b15c821f1e905a0729fc3d85ecbd5fb0",
+          "bytes": 35386,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 11761,
+          "duration": 0.24502083333333333,
+          "peakDbfs": -2.33,
+          "source": "Kenney Impact Sounds via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney Impact Sounds via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-wood-creak-01",
+      "name": "Wood creak 1",
+      "description": "Short wood creak.",
+      "category": "object",
+      "tags": [
+        "wood",
+        "creak",
+        "door"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-wood-creak-01/v1.wav",
+          "sha256": "8ae971204fa28990034c9ca2d40b3d9f112ec564ce2c498574eac6ddf3699c6f",
+          "bytes": 86934,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 28944,
+          "duration": 0.603,
+          "peakDbfs": -5.26,
+          "source": "Kenney RPG Audio via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney RPG Audio via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-wood-creak-02",
+      "name": "Wood creak 2",
+      "description": "Short wood creak.",
+      "category": "object",
+      "tags": [
+        "wood",
+        "creak",
+        "door"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-wood-creak-02/v1.wav",
+          "sha256": "b370652dd38c4f238930ee8a0337417bd0f9ec57c846a02f41d027889f7fd364",
+          "bytes": 118750,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 39549,
+          "duration": 0.8239375,
+          "peakDbfs": -5.52,
+          "source": "Kenney RPG Audio via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney RPG Audio via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-wood-creak-03",
+      "name": "Wood creak 3",
+      "description": "Short wood creak.",
+      "category": "object",
+      "tags": [
+        "wood",
+        "creak",
+        "door"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-wood-creak-03/v1.wav",
+          "sha256": "29beea103546878ab7a0212a09d2c27b470aa71abefee9e03c12fab13101e94d",
+          "bytes": 46476,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 1
+          },
+          "durationSamples": 15458,
+          "duration": 0.32204166666666667,
+          "peakDbfs": -7.63,
+          "source": "Kenney RPG Audio via npm game-sound-effects 0.2.6",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney RPG Audio via npm game-sound-effects 0.2.6 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-door-open-01",
+      "name": "Door open 1",
+      "description": "Door opening.",
+      "category": "object",
+      "tags": [
+        "door",
+        "open"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-door-open-01/v1.wav",
+          "sha256": "512d5515bba5630691003c94fd60b1198deb4e67dd92203e67eb1a970f7d13a9",
+          "bytes": 264762,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 2
+          },
+          "durationSamples": 44110,
+          "duration": 0.9189583333333333,
+          "peakDbfs": -2,
+          "source": "Kenney RPG Audio via npm media-cut-workbench-sounds-sfx 0.1.0",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney RPG Audio via npm media-cut-workbench-sounds-sfx 0.1.0 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-door-open-02",
+      "name": "Door open 2",
+      "description": "Door opening.",
+      "category": "object",
+      "tags": [
+        "door",
+        "open"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-door-open-02/v1.wav",
+          "sha256": "606db488b337b63dcba16fea6f74226de4f768b5ed509e34c80eba308e052a32",
+          "bytes": 406800,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 2
+          },
+          "durationSamples": 67783,
+          "duration": 1.4121458333333334,
+          "peakDbfs": -1,
+          "source": "Kenney RPG Audio via npm media-cut-workbench-sounds-sfx 0.1.0",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "Kenney RPG Audio via npm media-cut-workbench-sounds-sfx 0.1.0 (license metadata of the npm package)"
+          },
+          "attribution": ""
+        }
+      ]
+    },
+    {
+      "assetId": "sfx-key-in-lock-01",
+      "name": "Key in lock",
+      "description": "Key used in a lock; not a key handover.",
+      "category": "object",
+      "tags": [
+        "key",
+        "lock"
+      ],
+      "role": "spot",
+      "versions": [
+        {
+          "version": 1,
+          "file": "files/sfx-key-in-lock-01/v1.wav",
+          "sha256": "985e692e6aff5cee8752c88b61e4bb3b239be5fb75169da54c6ed6e60feacf17",
+          "bytes": 118008,
+          "audioFormat": {
+            "container": "wav",
+            "encoding": "pcm",
+            "sampleRate": 48000,
+            "bitDepth": 24,
+            "channels": 2
+          },
+          "durationSamples": 19651,
+          "duration": 0.40939583333333335,
+          "peakDbfs": -7.59,
+          "source": "100 CC0 SFX via npm media-cut-workbench-sounds-sfx 0.1.0",
+          "license": {
+            "id": "cc0-1.0",
+            "name": "CC0 1.0 Universal",
+            "commercialUse": true,
+            "redistribution": true,
+            "attributionRequired": false,
+            "proof": "100 CC0 SFX via npm media-cut-workbench-sounds-sfx 0.1.0 (license metadata of the npm package)"
           },
           "attribution": ""
         }
