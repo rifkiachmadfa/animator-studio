@@ -40,6 +40,10 @@ Turn the Phase 3 local production backend into a cohesive, usable desktop-first 
 - Define how an episode references a library character without silently copying or mutating canonical identity.
 - Character/asset schema changes require an ADR and explicit owner approval.
 
+### 4B extension — Art Direction and Claude continuity
+
+Proposed, not started. See [PHASE_4B_EXTENSION_AUDIT.md](PHASE_4B_EXTENSION_AUDIT.md), ADR-009 and ADR-010.
+
 ### 4C — Storyboard and Scene Editor
 
 - Episode scene list and storyboard navigation.
