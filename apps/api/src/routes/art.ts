@@ -1,5 +1,6 @@
 /** Routes of art direction, context export and proposals (ADR-009, docs/API_CONTRACT.md). */
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { createStyleCheck } from '../art/check.js';
 import type { ContextPack } from '../art/context.js';
 import { ASSET_KINDS, DOCUMENT_KINDS, PURPOSES, SUBJECT_TYPES, type ArtContent, type Design, type DocumentKind, type SubjectType } from '../art/design.js';
 import type { Decision, Proposals } from '../art/proposals.js';
@@ -33,14 +34,17 @@ type DocumentParams = { kind: DocumentKind };
 type Subject = { subject?: string };
 type Id = { id: string };
 
-interface Services { design: Design; context: ContextPack; proposals: Proposals }
+interface Services {
+  design: Design; context: ContextPack; proposals: Proposals;
+  check: ReturnType<typeof createStyleCheck>;
+}
 
 function sendFile(reply: FastifyReply, extension: string, data: Buffer): FastifyReply {
   reply.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
   return reply.type(MEDIA_TYPES[extension] ?? 'application/octet-stream').send(data);
 }
 
-export function registerArt(app: FastifyInstance, { design, context, proposals }: Services): void {
+export function registerArt(app: FastifyInstance, { design, context, proposals, check }: Services): void {
   const document = { params: object({ kind: { enum: DOCUMENT_KINDS } }), querystring: object({ subject: id }, []) };
   app.get<{ Params: DocumentParams; Querystring: Subject }>('/v1/art/documents/:kind', { schema: document },
     async (r) => design.document(r.params.kind, r.query.subject ?? ''));
@@ -56,6 +60,16 @@ export function registerArt(app: FastifyInstance, { design, context, proposals }
     async (r, reply) => { design.addReference(r.body); return reply.code(204).send(); });
   app.delete<{ Params: Id }>('/v1/art/references/:id', { schema: { params: object({ id }) } },
     async (r, reply) => { design.removeReference(r.params.id); return reply.code(204).send(); });
+
+  app.get<{ Querystring: { projectId: string; characterId?: string; assetKey?: string; version: string } }>('/v1/art/check',
+    { schema: { querystring: object({ projectId: id, characterId: id, assetKey: key, version: { type: 'string', pattern: '^[1-9][0-9]{0,8}$' } }, ['projectId', 'version']) } },
+    async (r) => {
+      const { projectId, characterId, assetKey } = r.query;
+      if ((characterId === undefined) === (assetKey === undefined)) {
+        throw new ApiError(400, 'BAD_REQUEST', 'Give either characterId or assetKey');
+      }
+      return check(projectId, { ...(characterId ? { characterId } : { assetKey: assetKey! }), version: Number(r.query.version) });
+    });
 
   app.get('/v1/art/status', async () => design.status());
   app.get('/v1/art/assets', async () => ({ items: design.listDesignAssets(), nextCursor: null }));

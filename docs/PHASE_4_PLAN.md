@@ -52,6 +52,14 @@ Proposed, not started. See [PHASE_4B_EXTENSION_AUDIT.md](PHASE_4B_EXTENSION_AUDI
 - Do not introduce arbitrary script execution or bypass package validation.
 - Define safe save/version behavior before editing persisted packages.
 
+#### 4C status (2026-12-27)
+
+**Implemented, typecheck and build only** (per owner instruction): storyboard board and rail, add/duplicate/delete/reorder, scene names and descriptions, canvas selection and dragging, scene and element properties, layer order, library characters/props/backgrounds by version, series style notes, scene preview on the existing runtime, save as a new package version ([ADR-011](DECISIONS/ADR-011-storyboard-revisions.md), proposed).
+
+**Not tested:** no unit, API or browser tests were written or run; no manual run of the app.
+
+**Deferred:** timeline and cue editing (4D); creating a package from nothing; undo/redo; adding or removing depth planes by hand; captions and audio editing; deleting old package versions; drafts that survive a page reload (the browser warns before leaving).
+
 ### 4D — Timeline and Cue Inspector
 
 - Timeline tracks and time/frame ruler.

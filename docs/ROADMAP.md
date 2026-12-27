@@ -50,7 +50,7 @@ Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md
 - [ ] Dashboard and project/episode browser (4A implemented; tests and owner review pending)
 - [ ] Persistent character and asset library (4B implemented per ADR-008; tests and owner review pending)
 - [ ] Art direction and Claude asset continuity (4B extension; proposed in ADR-009 and ADR-010)
-- [ ] Storyboard and scene editor
+- [ ] Storyboard and scene editor (4C implemented per proposed ADR-011; typecheck and build only, tests and owner review pending)
 - [ ] Timeline and cue inspector
 - [ ] Render queue and output management
 

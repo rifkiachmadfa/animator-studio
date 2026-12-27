@@ -230,6 +230,14 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
       return page<AssetRecord>('id, type, path, bytes, sha256, license', 'assets', 'package_record_id = ?', [packageRecordId], 'rowid', query);
     },
 
+    /** Every entry of a stored package. Callers must not change the bytes. */
+    packageFiles,
+    /** The newest revision of one packageId in one episode. */
+    latestRevision(episodeId: string, packageId: string): { id: string; packageVersion: number } {
+      return db.prepare(`SELECT id, package_version AS packageVersion FROM packages
+        WHERE episode_id = ? AND package_id = ? ORDER BY package_version DESC LIMIT 1`).get(episodeId, packageId) as { id: string; packageVersion: number };
+    },
+
     /** Character definitions of one package, as validated at import. */
     async listCharacters(recordId: string): Promise<unknown[]> {
       const files = await packageFiles(recordId);
