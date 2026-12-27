@@ -1,12 +1,17 @@
 /** Client of the local API (docs/API_CONTRACT.md), reached through the Vite proxy. */
-export interface Project { id: string; name: string }
-export interface Episode { id: string; number: number; title: string }
-export interface PackageRecord { id: string; title: string; packageVersion: number; fps: number; totalFrames: number }
+export interface Project { id: string; name: string; description: string; createdAt: string; updatedAt: string }
+export interface Episode { id: string; projectId: string; number: number; title: string }
+export interface Issue { code: string; file: string; message: string }
+export interface PackageRecord {
+  id: string; episodeId: string; title: string; packageVersion: number; fps: number; totalFrames: number; warnings: Issue[];
+}
 export interface Job {
   id: string; packageRecordId: string; status: 'pending' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   progress: { stage: string; framesDone: number; framesTotal: number } | null;
   cancelRequested: boolean; error: { code: string; message: string } | null; warnings: string[]; createdAt: string;
 }
+
+export const isActive = (job: Job) => job.status === 'pending' || job.status === 'queued' || job.status === 'running';
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/v1${path}`, init).catch(() => null);

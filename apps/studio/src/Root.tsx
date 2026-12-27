@@ -1,7 +1,13 @@
-/** Two screens, chosen by the URL hash: the package preview and local production. */
+/** The application shell and its screens, chosen by the URL hash. */
 import { useSyncExternalStore } from 'react';
 import { App } from './App.js';
+import { useAuthoring } from './authoring/useAuthoring.js';
+import { DashboardPage } from './pages/DashboardPage.js';
+import { PlaceholderPage } from './pages/PlaceholderPage.js';
+import { ProjectsPage } from './pages/ProjectsPage.js';
 import { ProductionPage } from './production/ProductionPage.js';
+import { AppShell } from './shell/AppShell.js';
+import { parseRoute } from './shell/routes.js';
 
 const subscribe = (notify: () => void) => {
   addEventListener('hashchange', notify);
@@ -9,12 +15,18 @@ const subscribe = (notify: () => void) => {
 };
 
 export function Root() {
-  const hash = useSyncExternalStore(subscribe, () => location.hash);
-  if (hash === '#production') return <ProductionPage />;
+  const route = parseRoute(useSyncExternalStore(subscribe, () => location.hash));
+  // Held here so that unsaved authoring work outlives a visit to another screen.
+  const authoring = useAuthoring();
+
   return (
-    <>
-      <nav className="p-2 text-right"><a href="#production" className="underline">Production</a></nav>
-      <App />
-    </>
+    <AppShell current={route.page}>
+      {route.page === 'dashboard' && <DashboardPage />}
+      {route.page === 'projects' && <ProjectsPage projectId={route.projectId} />}
+      {route.page === 'production' && <ProductionPage projectId={route.projectId} episodeId={route.episodeId} />}
+      {route.page === 'characters' && <PlaceholderPage title="Characters" />}
+      {route.page === 'assets' && <PlaceholderPage title="Assets" />}
+      {route.page === 'preview' && <App authoring={authoring} />}
+    </AppShell>
   );
 }

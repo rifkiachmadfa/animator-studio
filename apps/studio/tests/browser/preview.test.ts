@@ -38,7 +38,7 @@ const visibleScenes = () => page.locator('[data-cas-scene]').evaluateAll((nodes)
 const frame = async () => Number((await text('frame')).split(' / ')[0]);
 
 async function open(at = url) {
-  await page.goto(at);
+  await page.goto(`${at}#preview`);
   await button('Play').waitFor();
 }
 
@@ -172,7 +172,7 @@ describe('preview of the sample package', () => {
 
   it('reports a package that fails validation', async () => {
     await page.route(/torso.*\.svg/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg/>' }));
-    await page.goto(url);
+    await page.goto(`${url}#preview`);
     const alert = await page.getByRole('alert').innerText();
     expect(alert).toContain('ASSET_SIZE_MISMATCH');
     expect(await button('Play').count()).toBe(0);

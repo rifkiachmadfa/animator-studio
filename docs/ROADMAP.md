@@ -47,7 +47,7 @@ Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md
 - [x] Phase 3 accepted and closed by owner
 
 ## Phase 4 — Studio Production UI
-- [ ] Dashboard and project/episode browser
+- [ ] Dashboard and project/episode browser (4A implemented; tests and owner review pending)
 - [ ] Persistent character and asset library
 - [ ] Storyboard and scene editor
 - [ ] Timeline and cue inspector
