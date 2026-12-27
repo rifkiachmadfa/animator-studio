@@ -1,0 +1,15 @@
+{
+  "name": "@cas/authoring-cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "cas-authoring": "./dist/cli.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "cas": "node dist/cli.js"
+  },
+  "dependencies": { "@cas/audio": "workspace:*", "@cas/authoring": "workspace:*" },
+  "devDependencies": { "@types/node": "22.20.8", "typescript": "5.9.3", "vitest": "3.2.7" }
+}

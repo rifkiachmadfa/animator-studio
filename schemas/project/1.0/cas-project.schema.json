@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CAS project file",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "voiceOvers": {
+      "type": "object",
+      "description": "Keyed by scene id",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file"],
+        "properties": {
+          "file": { "type": "string", "description": "Path relative to the project folder" },
+          "startFrame": { "type": "integer", "minimum": 0 },
+          "source": { "type": "string" },
+          "license": { "type": "string" }
+        }
+      }
+    },
+    "audioSources": {
+      "type": "object",
+      "description": "Provenance of audio already in base/, keyed by asset id",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "source": { "type": "string" }, "license": { "type": "string" } }
+      }
+    }
+  }
+}

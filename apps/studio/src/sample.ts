@@ -20,3 +20,10 @@ export async function loadSampleFiles(signal: AbortSignal): Promise<PackageFiles
   }));
   return new Map(entries);
 }
+
+const SYNTHESISED = 'Synthesised for CAS Studio (cas-first-horror/README.md)';
+
+/** Sources of the sample's own audio; licenses are already in its assets.json. */
+export const sampleAudioSources = Object.fromEntries(
+  ['drone-loop', 'lamp-buzz', 'footsteps', 'door-creak', 'heartbeat-loop', 'whisper', 'sting'].map((id) => [id, { source: SYNTHESISED }]),
+);

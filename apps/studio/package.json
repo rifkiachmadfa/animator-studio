@@ -12,6 +12,8 @@
     "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "dependencies": {
+    "@cas/audio": "workspace:*",
+    "@cas/authoring": "workspace:*",
     "@cas/contracts": "workspace:*",
     "@cas/scene-runtime": "workspace:*",
     "react": "19.3.1",

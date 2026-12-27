@@ -48,3 +48,11 @@ CAS accepts **no untrusted package or media upload** until the Phase 1 security 
 ## Consequences
 - Authoring needs a terminal until the Studio UI exists.
 - The project folder, not the generated package, is what the user must back up.
+
+## Amendment (Proposed, A4): ingestion in Studio
+The owner's A4 instructions ask for voice-over ingestion in Studio without a backend. This amends "Local CLI" above and needs the owner's confirmation.
+
+- Studio calls `packages/authoring` in the browser. A recording is read from a file picker, never sent or stored.
+- This is not the package or media upload of the upload gate: nothing crosses a server, and the only untrusted parser involved is the bounds-checked WAV reader. Studio still opens no user-supplied package.
+- Limitation: recordings and built versions live in the tab. Version numbers restart after a reload, so only the CLI's `build/v<N>/` is a durable record.
+- Phase 3: the API stores the base package and recordings and calls the same `planBuild` and `buildPackage`, and owns version numbers.

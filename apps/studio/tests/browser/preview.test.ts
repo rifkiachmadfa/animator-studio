@@ -45,7 +45,7 @@ async function open(at = url) {
 describe('preview of the sample package', () => {
   it('shows the package and its facts, with one player', async () => {
     await open();
-    expect(await page.getByRole('heading').innerText()).toBe('Kamar 307');
+    expect(await page.getByRole('heading', { level: 1 }).innerText()).toBe('Kamar 307');
     expect(await text('sound')).toBe('on');
     expect([await text('frame'), await text('scene-frame'), await text('fps'), await text('duration'), await text('status')])
       .toEqual(['0 / 449', '0 / 149', '30', '450 frames, 15.00 s', 'stopped']);

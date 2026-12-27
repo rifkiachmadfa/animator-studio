@@ -82,6 +82,13 @@ Manual listening check (owner), with `pnpm --filter @cas/studio dev`:
 - **Tests:** unit for the formulas and rebasing; integration from project to loaded package; regression for packages without voice-over.
 - **Docs:** CLI guide, project file schema.
 
+**Status:** implemented, **not yet tested** (the owner asked for tests to come later). Build and typecheck pass; E4-E8, P3 and F1 are not written. Choices made while implementing:
+- `packages/authoring` is browser-safe; the CLI and Studio call the same functions.
+- A build always starts from the base package, with every recording supplied again.
+- IDs: asset `vo-<first 16 hex of SHA-256>`, cue `vo-<sceneId>`.
+- Silence: both channels at or below -50 dBFS for at least 200 ms. Reported only.
+- Studio builds are held in memory and are lost on reload; it opens only the repository sample.
+
 ### A5: Transcription and captions
 - **Scope:** `Transcriber` interface, one local adapter after an evaluation on Indonesian speech, script alignment, segmentation, manual edits.
 - **Accept:** captions fit spec limits; manual edits survive a rerun; nothing is sent out without consent for that run.

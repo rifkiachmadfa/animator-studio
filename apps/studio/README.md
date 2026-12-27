@@ -15,3 +15,7 @@ pnpm --filter @cas/studio dev       # open the printed localhost URL
 Open it on `localhost` or over HTTPS. On a plain HTTP network address the browser withholds Web Crypto and loading fails.
 
 After changing a package, run `pnpm build` again. `pnpm --filter @cas/studio test:browser` needs Chromium (`pnpm --filter @cas/studio exec playwright install chromium`).
+
+## Voice-over (A4)
+
+The side panel takes one 48 kHz PCM WAV per scene, shows its analysis and the proposed changes, and creates a new package version after you confirm. Source and license are required. Everything stays in the tab and is lost on reload.

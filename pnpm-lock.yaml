@@ -8,8 +8,33 @@ importers:
 
   .: {}
 
+  apps/authoring-cli:
+    dependencies:
+      '@cas/audio':
+        specifier: workspace:*
+        version: link:../../packages/audio
+      '@cas/authoring':
+        specifier: workspace:*
+        version: link:../../packages/authoring
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.8
+        version: 22.20.8
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)
+
   apps/studio:
     dependencies:
+      '@cas/audio':
+        specifier: workspace:*
+        version: link:../../packages/audio
+      '@cas/authoring':
+        specifier: workspace:*
+        version: link:../../packages/authoring
       '@cas/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -59,6 +84,22 @@ importers:
       '@types/node':
         specifier: 22.20.8
         version: 22.20.8
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.7
+        version: 3.2.7(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.33.0)
+
+  packages/authoring:
+    dependencies:
+      '@cas/audio':
+        specifier: workspace:*
+        version: link:../audio
+      '@cas/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+    devDependencies:
       typescript:
         specifier: 5.9.3
         version: 5.9.3

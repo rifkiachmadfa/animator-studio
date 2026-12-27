@@ -99,6 +99,8 @@ ADR-004 to 006. "Now" and "A1" cases are automated; the others are written with 
 | P3 | Export of a new version with audio lacking source or license | refused; nothing written; input unchanged | A4 |
 | F1 | Voice-over input: PCM 16 and 24 bit, mono and stereo, extensible PCM; MP3, M4A, 44.1 kHz, 8 bit, 32-bit float | first group accepted unchanged; second rejected, nothing converted | A4 |
 
+E4-E8, P3 and F1 are implemented in `packages/authoring` but **not automated yet**.
+
 ## Audio preview cases (A2)
 S cases use a fake audio device (`packages/scene-runtime/tests/audio-transport.test.ts`). B cases use Chromium's Web Audio (`tests/browser/audio.test.ts`). Speaker output and waiting for autoplay permission in a real browser are checked by hand.
 
