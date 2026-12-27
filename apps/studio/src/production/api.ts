@@ -1,0 +1,44 @@
+/** Client of the local API (docs/API_CONTRACT.md), reached through the Vite proxy. */
+export interface Project { id: string; name: string }
+export interface Episode { id: string; number: number; title: string }
+export interface PackageRecord { id: string; title: string; packageVersion: number; fps: number; totalFrames: number }
+export interface Job {
+  id: string; packageRecordId: string; status: 'pending' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
+  progress: { stage: string; framesDone: number; framesTotal: number } | null;
+  cancelRequested: boolean; error: { code: string; message: string } | null; warnings: string[]; createdAt: string;
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/v1${path}`, init).catch(() => null);
+  const body = await response?.json().catch(() => null) as
+    (T & { error?: { code: string; message: string }; report?: { errors: { file: string; message: string }[] } }) | null | undefined;
+  if (!response?.ok || !body) {
+    const issues = body?.report?.errors.slice(0, 5).map((e) => `${e.file}: ${e.message}`) ?? [];
+    throw new Error([body?.error?.message ?? 'Cannot reach the CAS API. Is it running?', ...issues].join('\n'));
+  }
+  return body;
+}
+
+export const post = <T>(path: string, body?: unknown) => request<T>(path, body === undefined
+  ? { method: 'POST' }
+  : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+export const importZip = (episodeId: string, file: File) => request<PackageRecord>(
+  `/packages/import?episodeId=${encodeURIComponent(episodeId)}`,
+  { method: 'POST', headers: { 'content-type': 'application/zip' }, body: file },
+);
+
+/** Follows the cursor to the end of a list. */
+export async function all<T>(path: string): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const query = new URLSearchParams({ limit: '100', ...(cursor ? { cursor } : {}) });
+    const page: { items: T[]; nextCursor: string | null } = await request(`${path}${path.includes('?') ? '&' : '?'}${query}`);
+    items.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return items;
+}
+
+export const outputUrl = (jobId: string) => `/v1/renders/${jobId}/output`;

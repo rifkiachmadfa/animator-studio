@@ -1,6 +1,6 @@
 # Phase 3 Plan — Local Production Backend and Render Engine
 
-Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C implemented without new automated tests (owner request). 3D (frame capture) implemented without new automated tests. 3E (video and audio output) implemented and not tested (owner request). 3F is design only.**
+Status (2026-12-27): **3A merged to `main`. 3B implemented without new automated tests (owner request), awaiting acceptance. 3C implemented without new automated tests (owner request). 3D (frame capture) implemented without new automated tests. 3E (video and audio output) accepted after a successful render on the owner's Windows machine. 3F (production screen) implemented, awaiting the checklist in LOCAL_USAGE.md.**
 
 ## Audit summary (base commit `0b8c43c`)
 
