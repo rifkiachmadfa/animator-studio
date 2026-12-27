@@ -1,6 +1,6 @@
 # ADR-011: Saving storyboard edits as package revisions
 
-Status: **Proposed.** Implemented on the feature branch with Phase 4C; needs owner approval before merge. No Package 1.0 schema, rig, renderer or Audio Engine change. No database migration.
+Status: **Accepted** by the project owner on 2026-12-27. Implemented with Phase 4C. No Package 1.0 schema, rig, renderer or Audio Engine change. No database migration.
 
 ## Context
 Stored packages are immutable and a render draws only what is inside `package.zip`. No existing route can persist a scene edit. ADR-010 (composition) was only proposed.

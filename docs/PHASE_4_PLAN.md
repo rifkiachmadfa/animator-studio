@@ -1,5 +1,7 @@
 # Phase 4 Plan — Studio Production UI
 
+**Closed by owner acceptance on 2026-12-27.** The status notes below are historical. See [MILESTONE_CLOSURE.md](MILESTONE_CLOSURE.md).
+
 Status (2026-12-27): **4B: shared library implemented per [ADR-008](DECISIONS/ADR-008-asset-library.md); no tests written or run; awaiting owner review. 4A: implemented. Typecheck and build only; unit tests, browser tests and the manual smoke test have not been run. No Phase 4 work has been accepted yet.**
 
 ## Goal

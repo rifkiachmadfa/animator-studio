@@ -76,3 +76,15 @@ Phase 3 (3A–3F), the local production backend and render engine, is closed.
 4. The end-to-end workflow is not verified on Linux. There is no CI.
 5. The SVG attribute allowlist (`apps/api/src/package/svg.ts`) has no recorded owner review.
 6. Review FFmpeg's GPL terms before redistributing a build with `libx264`.
+
+## Phase 4 — Studio Production UI (2026-12-27)
+
+The project owner reported that manual testing passed and asked to finalize for production. Subphases 4A–4E are closed and ADR-011 is accepted. ADR-010 and ADR-012 remain proposed.
+
+Automated checks run on `a9c503b` (Linux, Node 22): build, typecheck, 307 unit/API tests and 10 Studio browser tests passed.
+
+Accepted limitations:
+
+- The automated tests do not cover most 4A–4E screens (library, storyboard, timeline, render queue). The owner's manual test is the evidence for them.
+- The scene-runtime browser tests and an end-to-end render were not part of this check.
+- "Production" means local, single-owner use. There is no authentication; do not expose the API to a network (Phase 5).
