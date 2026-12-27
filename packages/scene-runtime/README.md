@@ -2,7 +2,7 @@
 
 Deterministic scene runtime. Uses a CAS-owned frame evaluator (ADR-003). Never executes package code.
 
-Current state (Phase 2D): package loading, runtime model, asset resolution, errors, frame evaluator, scene renderer, playback. No preview page yet.
+Current state (A2): package loading, runtime model, asset resolution, errors, frame evaluator, scene renderer, playback with sound. Captions are not drawn yet.
 
 ```ts
 const pkg = await loadPackage(files); // Map<path, Uint8Array>; throws PackageLoadError
@@ -37,7 +37,23 @@ player.stop(); // back to global frame 0
 player.destroy();
 ```
 
-The global integer frame is the only position. The clock only picks the frame that is due: a late tick skips frames. Reaching the last frame pauses, and `play()` then starts over. `createPlaybackController` is the same logic without a DOM. Playback is silent.
+The global integer frame is the only position. The clock only picks the frame that is due: a late tick skips frames. Reaching the last frame pauses, and `play()` then starts over. `createPlaybackController` is the same logic without a DOM.
+
+## Sound
+
+```ts
+const player = await createPlayer(host, pkg, { audio: true }); // resolves when the mix is ready
+player.audio.getState(); // none | ready | suspended | unavailable (with reason)
+player.audio.subscribe((state) => {});
+```
+
+Silent unless `audio` is given. `@cas/audio` mixes the whole timeline once into one `AudioBuffer`; each play or seek starts one source at sample `frame * spf`, after stopping the previous one. While sound works, the audio device's time is the playback clock (ADR-004 section 6), and the last frame lasts its full duration. `play()` must be called from a user gesture the first time, or the browser keeps the device suspended and the picture waits. If sound cannot be prepared or started, the picture plays on the normal clock and the state gives the reason.
+
+A package the validator rejects (a missing or invalid WAV, for example) still does not load at all.
+
+Limits:
+- The mix is held as 32-bit float stereo: about 230 MB for 10 minutes. Mixing 10 minutes took 1 to 4 s in Node on one core; browsers are not measured.
+- The picture follows the device's processing time, not the speaker. On high-latency outputs (Bluetooth) the sound arrives after the picture; `outputLatency` is not compensated.
 
 ## Tests
 

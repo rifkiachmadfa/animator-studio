@@ -46,7 +46,8 @@ describe('preview of the sample package', () => {
   it('shows the package, its facts and what is not output, with one player', async () => {
     await open();
     expect(await page.getByRole('heading').innerText()).toBe('Kamar 307');
-    expect(await page.getByText('Not in this preview yet').innerText()).toContain('captions, audio');
+    expect(await page.getByText('Not in this preview yet').innerText()).toContain('captions.');
+    expect(await text('sound')).toBe('on');
     expect([await text('frame'), await text('scene-frame'), await text('fps'), await text('duration'), await text('status')])
       .toEqual(['0 / 449', '0 / 149', '30', '450 frames, 15.00 s', 'stopped']);
     expect(await text('time')).toBe('0:00.00 / 0:15.00');
@@ -92,6 +93,47 @@ describe('preview of the sample package', () => {
     await button('Play').click();
     await page.waitForFunction(() => document.querySelector('select')!.value === 'scene-003');
     expect(await visibleScenes()).toEqual(['scene-003']);
+  });
+
+  it('sounds one source while playing and none otherwise, through every control', async () => {
+    // Counts the sources that are sounding in the real Web Audio implementation.
+    await page.addInitScript(() => {
+      const live = new Set<AudioBufferSourceNode>();
+      Object.assign(window, { live });
+      const { start, stop } = AudioBufferSourceNode.prototype;
+      AudioBufferSourceNode.prototype.start = function (...args) { live.add(this); return start.apply(this, args); };
+      AudioBufferSourceNode.prototype.stop = function (...args) { live.delete(this); return stop.apply(this, args); };
+    });
+    await open();
+    const sounding = () => page.evaluate(() => (window as unknown as { live: Set<unknown> }).live.size);
+    const check = async (status: string) => expect([await text('status'), await sounding()]).toEqual([status, status === 'playing' ? 1 : 0]);
+    await check('stopped');
+    for (let i = 0; i < 3; i++) {
+      await button('Play').click();
+      await check('playing');
+      await button('Pause').click();
+      await check('paused');
+      await button('Play').click();
+      await slider().fill(String(30 + i * 140));
+      await check('playing');
+      await page.getByLabel('Scene', { exact: true }).selectOption('scene-002');
+      await check('playing');
+      await button('Restart').click();
+      await check('playing');
+      expect(await frame()).toBeLessThan(60);
+      await button('Stop').click();
+      await check('stopped');
+    }
+    expect(errors).toEqual([]);
+  });
+
+  it('stays usable and says so when the browser has no Web Audio', async () => {
+    await page.addInitScript(() => { Object.assign(window, { AudioContext: undefined }); });
+    await open();
+    expect(await text('sound')).toBe('silent');
+    expect(await page.getByText('The preview is silent').count()).toBe(1);
+    await button('Play').click();
+    await page.waitForFunction(() => Number(document.querySelector('[data-testid="frame"]')!.textContent!.split(' / ')[0]) >= 5);
   });
 
   it('fits the stage to the window at 9:16', async () => {

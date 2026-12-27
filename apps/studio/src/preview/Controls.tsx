@@ -1,4 +1,4 @@
-import type { PlaybackState, Player, RuntimePackage } from '@cas/scene-runtime';
+import type { AudioState, PlaybackState, Player, RuntimePackage } from '@cas/scene-runtime';
 import { useId } from 'react';
 import { formatTime } from './format.js';
 
@@ -6,11 +6,14 @@ interface Props {
   pkg: RuntimePackage;
   player: Player;
   state: PlaybackState;
+  audio: AudioState;
 }
+
+const SOUND: Record<AudioState['status'], string> = { none: 'no audio', ready: 'on', suspended: 'on', unavailable: 'silent' };
 
 const button = 'min-w-24 rounded-md px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400';
 
-export function Controls({ pkg, player, state }: Props) {
+export function Controls({ pkg, player, state, audio }: Props) {
   const sceneSelect = useId();
   const playing = state.status === 'playing';
   const facts: [string, string, string][] = [
@@ -20,6 +23,7 @@ export function Controls({ pkg, player, state }: Props) {
     ['fps', 'FPS', String(state.fps)],
     ['duration', 'Duration', `${state.totalFrames} frames, ${state.duration.toFixed(2)} s`],
     ['status', 'Status', state.status],
+    ['sound', 'Sound', SOUND[audio.status]],
   ];
 
   return (
@@ -35,6 +39,10 @@ export function Controls({ pkg, player, state }: Props) {
         </button>
         <button type="button" className={`${button} bg-neutral-800 hover:bg-neutral-700`} onClick={() => player.stop()}>
           Stop
+        </button>
+        <button type="button" className={`${button} bg-neutral-800 hover:bg-neutral-700`}
+          onClick={() => { player.seek(0); player.play(); }}>
+          Restart
         </button>
         <div className="ml-auto flex items-center gap-2 text-sm">
           <label htmlFor={sceneSelect}>Scene</label>

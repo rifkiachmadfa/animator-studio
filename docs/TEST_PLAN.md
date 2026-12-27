@@ -99,6 +99,31 @@ ADR-004 to 006. "Now" and "A1" cases are automated; the others are written with 
 | P3 | Export of a new version with audio lacking source or license | refused; nothing written; input unchanged | A4 |
 | F1 | Voice-over input: PCM 16 and 24 bit, mono and stereo, extensible PCM; MP3, M4A, 44.1 kHz, 8 bit, 32-bit float | first group accepted unchanged; second rejected, nothing converted | A4 |
 
+## Audio preview cases (A2)
+S cases use a fake audio device (`packages/scene-runtime/tests/audio-transport.test.ts`). B cases use Chromium's Web Audio (`tests/browser/audio.test.ts`). Speaker output and waiting for autoplay permission in a real browser are checked by hand.
+
+| ID | Case | Expected |
+|---|---|---|
+| S1 | Play from the start | sample 0 scheduled; frame follows the device time |
+| S2 | Pause, resume | silent and held; resumes at the shown frame |
+| S3 | Seek forward and backward | offset of the target frame |
+| S4 | Stop, play, restart | silent at 0; starts at sample 0 |
+| S5 | Cut during playback; choosing a scene | same source; rescheduled |
+| S6 | Every frame | offset `frame * spf`; buffer equals the A1 mix |
+| S7, S8 | No cues; no audio assets | no device; plays on the normal clock |
+| S9 | Audio missing or not decodable after loading | reason reported; picture plays |
+| S10 | 2000 mixed operations | one source while playing, else none |
+| S11 | End of timeline | last frame's audio plays out |
+| S12 | Destroy while playing; abort while preparing | source stopped, device closed or never opened |
+| S13 | No Web Audio; device not at 48 kHz | reason reported; picture plays |
+| S14 | Suspended, interrupted, refused, failing device | picture waits, or falls back |
+| B1 | Play, seek, scene change, resume | shown frame at most 1 from the audio frame |
+| B2 | Play near the end | offset of the frame; ends after the last frame |
+| B3 | Offline render from frame 310 | same samples as the mixer |
+| B4 | No device; destroy | picture plays; context closed |
+
+The Studio browser test counts sounding sources in Chromium through every control and checks a browser without Web Audio.
+
 ## Visual regression cases
 
 | ID | Subject | Check |

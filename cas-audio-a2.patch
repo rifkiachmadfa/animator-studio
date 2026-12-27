@@ -1,0 +1,1272 @@
+diff --git a/apps/studio/README.md b/apps/studio/README.md
+index 42ef5dc..224b2ca 100644
+--- a/apps/studio/README.md
++++ b/apps/studio/README.md
+@@ -2,9 +2,9 @@
+ 
+ React + TypeScript + Vite + Tailwind CSS. Planned modules: dashboard, projects, episodes, storyboard, scene editor, asset/character library, preview, timeline inspector, render queue and settings.
+ 
+-## Current state (Phase 2E): preview
++## Current state (A2): preview with sound
+ 
+-One page that plays the repository sample package `cas-first-horror/`: stage, play/pause, stop, frame scrubber, scene selector, frame, time, FPS and duration. Captions and audio are not output yet. It opens no other package: uploads need the ZIP and SVG checks first.
++One page that plays the repository sample package `cas-first-horror/`: stage, play/pause, stop, restart, frame scrubber, scene selector, frame, time, FPS, duration and sound status, with the package's audio. Captions are not drawn yet. It opens no other package: uploads need the ZIP and SVG checks first.
+ 
+ ```bash
+ pnpm install --frozen-lockfile
+diff --git a/apps/studio/src/preview/Controls.tsx b/apps/studio/src/preview/Controls.tsx
+index bd73a85..23d5487 100644
+--- a/apps/studio/src/preview/Controls.tsx
++++ b/apps/studio/src/preview/Controls.tsx
+@@ -1,4 +1,4 @@
+-import type { PlaybackState, Player, RuntimePackage } from '@cas/scene-runtime';
++import type { AudioState, PlaybackState, Player, RuntimePackage } from '@cas/scene-runtime';
+ import { useId } from 'react';
+ import { formatTime } from './format.js';
+ 
+@@ -6,11 +6,14 @@ interface Props {
+   pkg: RuntimePackage;
+   player: Player;
+   state: PlaybackState;
++  audio: AudioState;
+ }
+ 
++const SOUND: Record<AudioState['status'], string> = { none: 'no audio', ready: 'on', suspended: 'on', unavailable: 'silent' };
++
+ const button = 'min-w-24 rounded-md px-4 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400';
+ 
+-export function Controls({ pkg, player, state }: Props) {
++export function Controls({ pkg, player, state, audio }: Props) {
+   const sceneSelect = useId();
+   const playing = state.status === 'playing';
+   const facts: [string, string, string][] = [
+@@ -20,6 +23,7 @@ export function Controls({ pkg, player, state }: Props) {
+     ['fps', 'FPS', String(state.fps)],
+     ['duration', 'Duration', `${state.totalFrames} frames, ${state.duration.toFixed(2)} s`],
+     ['status', 'Status', state.status],
++    ['sound', 'Sound', SOUND[audio.status]],
+   ];
+ 
+   return (
+@@ -36,6 +40,10 @@ export function Controls({ pkg, player, state }: Props) {
+         <button type="button" className={`${button} bg-neutral-800 hover:bg-neutral-700`} onClick={() => player.stop()}>
+           Stop
+         </button>
++        <button type="button" className={`${button} bg-neutral-800 hover:bg-neutral-700`}
++          onClick={() => { player.seek(0); player.play(); }}>
++          Restart
++        </button>
+         <div className="ml-auto flex items-center gap-2 text-sm">
+           <label htmlFor={sceneSelect}>Scene</label>
+           <select id={sceneSelect} className="rounded-md border border-neutral-700 bg-neutral-900 px-2 py-2" value={state.sceneId}
+diff --git a/apps/studio/src/preview/PreviewPage.tsx b/apps/studio/src/preview/PreviewPage.tsx
+index 4ef85e6..41e8f3e 100644
+--- a/apps/studio/src/preview/PreviewPage.tsx
++++ b/apps/studio/src/preview/PreviewPage.tsx
+@@ -1,13 +1,14 @@
+-import { PackageLoadError, type RuntimePackage } from '@cas/scene-runtime';
++import { PackageLoadError, type AudioState } from '@cas/scene-runtime';
+ import { useRef } from 'react';
+ import { Controls } from './Controls.js';
+ import { Stage } from './Stage.js';
+ import { usePlayer, type LoadFiles } from './usePlayer.js';
+ 
+-/** What the package contains that this preview does not output. */
+-function missingOutput(pkg: RuntimePackage, unsupported: readonly string[]): string[] {
+-  const hasAudio = (pkg.manifest.audio?.length ?? 0) > 0 || pkg.scenes.some((s) => s.data.audio.length > 0);
+-  return [...unsupported, ...(hasAudio ? ['audio'] : [])];
++/** Says why nothing can be heard, when something should. */
++function soundNotice(audio: AudioState, playing: boolean): string | undefined {
++  if (audio.status === 'unavailable') return `The preview is silent: ${audio.reason}`;
++  if (audio.status === 'suspended' && playing) return 'Waiting for the browser to allow sound. Press Pause, then Play.';
++  return undefined;
+ }
+ 
+ function LoadError({ error }: { error: unknown }) {
+@@ -33,18 +34,20 @@ export function PreviewPage({ loadFiles }: { loadFiles: LoadFiles }) {
+   const ready = session.status === 'ready' ? session : undefined;
+   // Until the manifest is read, assume the portrait format.
+   const stage = ready?.pkg.manifest.stage ?? { width: 1080, height: 1920 };
+-  const missing = ready ? missingOutput(ready.pkg, ready.player.unsupported) : [];
++  const missing = ready?.player.unsupported ?? [];
++  const notice = ready && soundNotice(ready.audio, ready.state.status === 'playing');
+ 
+   return (
+     <main className="mx-auto flex h-full min-h-[560px] max-w-3xl flex-col gap-3 bg-neutral-950 p-4 text-neutral-100">
+       <header>
+         <h1 className="text-lg font-semibold">{ready?.pkg.manifest.title ?? 'CAS Studio Preview'}</h1>
+         {missing.length > 0 && <p className="text-sm text-amber-400">Not in this preview yet: {missing.join(', ')}.</p>}
++        {notice && <p role="status" className="text-sm text-amber-400">{notice}</p>}
+       </header>
+       {session.status === 'loading' && <p role="status" className="text-sm text-neutral-400">Loading package…</p>}
+       {session.status === 'error' && <LoadError error={session.error} />}
+       <Stage host={host} width={stage.width} height={stage.height} />
+-      {ready && <Controls pkg={ready.pkg} player={ready.player} state={ready.state} />}
++      {ready && <Controls pkg={ready.pkg} player={ready.player} state={ready.state} audio={ready.audio} />}
+     </main>
+   );
+ }
+diff --git a/apps/studio/src/preview/usePlayer.ts b/apps/studio/src/preview/usePlayer.ts
+index cc7613e..712506c 100644
+--- a/apps/studio/src/preview/usePlayer.ts
++++ b/apps/studio/src/preview/usePlayer.ts
+@@ -1,4 +1,4 @@
+-import { createPlayer, loadPackage, type PackageFiles, type PlaybackState, type Player, type RuntimePackage } from '@cas/scene-runtime';
++import { createPlayer, loadPackage, type AudioState, type PackageFiles, type PlaybackState, type Player, type RuntimePackage } from '@cas/scene-runtime';
+ import { useEffect, useState, type RefObject } from 'react';
+ 
+ export type LoadFiles = (signal: AbortSignal) => Promise<PackageFiles>;
+@@ -6,7 +6,7 @@ export type LoadFiles = (signal: AbortSignal) => Promise<PackageFiles>;
+ export type PlayerSession =
+   | { status: 'loading' }
+   | { status: 'error'; error: unknown }
+-  | { status: 'ready'; pkg: RuntimePackage; player: Player; state: PlaybackState };
++  | { status: 'ready'; pkg: RuntimePackage; player: Player; state: PlaybackState; audio: AudioState };
+ 
+ /** Loads a package and keeps one player mounted in `host`, at stage size. */
+ export function usePlayer(host: RefObject<HTMLDivElement | null>, loadFiles: LoadFiles): PlayerSession {
+@@ -23,14 +23,16 @@ export function usePlayer(host: RefObject<HTMLDivElement | null>, loadFiles: Loa
+     void (async () => {
+       try {
+         const pkg = await loadPackage(await loadFiles(abort.signal));
+-        const created = await createPlayer(mount, pkg, { scale: 1 });
++        const created = await createPlayer(mount, pkg, { scale: 1, audio: { signal: abort.signal } });
+         if (abort.signal.aborted) {
+           created.destroy();
+           return;
+         }
+         player = created;
+-        created.subscribe((state) => setSession({ status: 'ready', pkg, player: created, state }));
+-        setSession({ status: 'ready', pkg, player: created, state: created.getState() });
++        const publish = () => setSession({ status: 'ready', pkg, player: created, state: created.getState(), audio: created.audio.getState() });
++        created.subscribe(publish);
++        created.audio.subscribe(publish);
++        publish();
+       } catch (error) {
+         if (!abort.signal.aborted) setSession({ status: 'error', error });
+       }
+diff --git a/apps/studio/tests/browser/preview.test.ts b/apps/studio/tests/browser/preview.test.ts
+index dd88c58..626f9bb 100644
+--- a/apps/studio/tests/browser/preview.test.ts
++++ b/apps/studio/tests/browser/preview.test.ts
+@@ -46,7 +46,8 @@ describe('preview of the sample package', () => {
+   it('shows the package, its facts and what is not output, with one player', async () => {
+     await open();
+     expect(await page.getByRole('heading').innerText()).toBe('Kamar 307');
+-    expect(await page.getByText('Not in this preview yet').innerText()).toContain('captions, audio');
++    expect(await page.getByText('Not in this preview yet').innerText()).toContain('captions.');
++    expect(await text('sound')).toBe('on');
+     expect([await text('frame'), await text('scene-frame'), await text('fps'), await text('duration'), await text('status')])
+       .toEqual(['0 / 449', '0 / 149', '30', '450 frames, 15.00 s', 'stopped']);
+     expect(await text('time')).toBe('0:00.00 / 0:15.00');
+@@ -94,6 +95,47 @@ describe('preview of the sample package', () => {
+     expect(await visibleScenes()).toEqual(['scene-003']);
+   });
+ 
++  it('sounds one source while playing and none otherwise, through every control', async () => {
++    // Counts the sources that are sounding in the real Web Audio implementation.
++    await page.addInitScript(() => {
++      const live = new Set<AudioBufferSourceNode>();
++      Object.assign(window, { live });
++      const { start, stop } = AudioBufferSourceNode.prototype;
++      AudioBufferSourceNode.prototype.start = function (...args) { live.add(this); return start.apply(this, args); };
++      AudioBufferSourceNode.prototype.stop = function (...args) { live.delete(this); return stop.apply(this, args); };
++    });
++    await open();
++    const sounding = () => page.evaluate(() => (window as unknown as { live: Set<unknown> }).live.size);
++    const check = async (status: string) => expect([await text('status'), await sounding()]).toEqual([status, status === 'playing' ? 1 : 0]);
++    await check('stopped');
++    for (let i = 0; i < 3; i++) {
++      await button('Play').click();
++      await check('playing');
++      await button('Pause').click();
++      await check('paused');
++      await button('Play').click();
++      await slider().fill(String(30 + i * 140));
++      await check('playing');
++      await page.getByLabel('Scene', { exact: true }).selectOption('scene-002');
++      await check('playing');
++      await button('Restart').click();
++      await check('playing');
++      expect(await frame()).toBeLessThan(60);
++      await button('Stop').click();
++      await check('stopped');
++    }
++    expect(errors).toEqual([]);
++  });
++
++  it('stays usable and says so when the browser has no Web Audio', async () => {
++    await page.addInitScript(() => { Object.assign(window, { AudioContext: undefined }); });
++    await open();
++    expect(await text('sound')).toBe('silent');
++    expect(await page.getByText('The preview is silent').count()).toBe(1);
++    await button('Play').click();
++    await page.waitForFunction(() => Number(document.querySelector('[data-testid="frame"]')!.textContent!.split(' / ')[0]) >= 5);
++  });
++
+   it('fits the stage to the window at 9:16', async () => {
+     await open();
+     for (const size of [{ width: 900, height: 1000 }, { width: 390, height: 800 }]) {
+diff --git a/docs/AUDIO_ENGINE.md b/docs/AUDIO_ENGINE.md
+index 2a9727c..f28f5bc 100644
+--- a/docs/AUDIO_ENGINE.md
++++ b/docs/AUDIO_ENGINE.md
+@@ -37,7 +37,7 @@ build/v<N> -> validator -> evaluate(frame) -> renderer
+ - **Tests:** unit per case with golden PCM; integration: mix of the sample twice and against stored values; regression: sample pictures unchanged.
+ - **Docs:** TEST_PLAN, PACKAGE_SPEC section 5 (warning), COMPATIBILITY changelog (new codes, `validatorVersion`), sample README.
+ 
+-**Status:** implemented, awaiting owner approval. Choices made while implementing:
++**Status:** approved. Choices made while implementing:
+ - The validator applies the WAV, source-length, polyphony and cue-count rules, so `@cas/contracts` depends on `@cas/audio`; `@cas/audio` has no dependencies.
+ - A source is decoded range by range. The encoded WAV bytes of each used source stay in memory; decoded audio and the mix do not. `SampleSource` allows a file-backed source later.
+ - The mixer returns `Float64Array` stereo and, per range, the number of clipped sample frames.
+@@ -49,6 +49,19 @@ build/v<N> -> validator -> evaluate(frame) -> renderer
+ - **Tests:** unit with a fake audio clock; browser tests with a real `AudioContext`; manual listening check by the owner.
+ - **Docs:** scene-runtime README, progress file.
+ 
++**Status:** implemented, awaiting the manual listening check and owner approval. Choices made while implementing:
++- Sound is opt-in on `createPlayer`; `scene-runtime` depends on `@cas/audio`.
++- The whole timeline is mixed once before the player is ready; one `AudioBufferSourceNode` plays it from the chosen sample.
++- A source starts 20 ms ahead of the device time.
++- The browser test compares the shown frame with the frame the audio is in (at most 1 apart).
++- Output latency is not compensated (ADR-004 names `currentTime`). Changing that needs an owner decision.
++
++Manual listening check (owner), with `pnpm --filter @cas/studio dev`:
++1. Press Play in a freshly loaded page: sound starts with the picture.
++2. Footsteps, door creak, heartbeat and sting fall on their actions.
++3. Pause, resume, scrub, change scene and Restart: no doubled or lingering sound.
++4. Repeat on Safari or iOS (silent switch off) and once with Bluetooth headphones; note any lag.
++
+ ### A3: Caption drawing
+ - **Scope:** draw captions per spec section 12; missing glyph detection.
+ - **Accept:** V6 passes; the same frame gives the same pixels after any seek; a missing glyph is an error.
+diff --git a/docs/PHASE_2_PROGRESS.md b/docs/PHASE_2_PROGRESS.md
+index d2d36d8..056ef52 100644
+--- a/docs/PHASE_2_PROGRESS.md
++++ b/docs/PHASE_2_PROGRESS.md
+@@ -1,8 +1,8 @@
+ # Phase 2 Progress
+ 
+ - Last completed subphase: **2F — Integration & Stabilization**
+-- Next: audio track (`AUDIO_ENGINE.md`). Audio preview is planned in A2 and caption drawing in A3.
+-- Sample package `cas-first-horror/` loads with no warnings and plays in the Studio preview. Captions and audio are not output yet.
++- Audio track (`AUDIO_ENGINE.md`): A2 audio preview implemented, awaiting approval. Next is A3, caption drawing.
++- Sample package `cas-first-horror/` loads with no warnings and plays in the Studio preview. Audio plays since A2; captions are not drawn yet.
+ 
+ ## Phase 1 status (incomplete)
+ At the start of 2A (commit `dfc9e27`) the repository had the specification only. 2A added the part of Phase 1 it depends on.
+diff --git a/docs/TEST_PLAN.md b/docs/TEST_PLAN.md
+index afa3e8a..a3b0c0a 100644
+--- a/docs/TEST_PLAN.md
++++ b/docs/TEST_PLAN.md
+@@ -99,6 +99,31 @@ ADR-004 to 006. "Now" and "A1" cases are automated; the others are written with
+ | P3 | Export of a new version with audio lacking source or license | refused; nothing written; input unchanged | A4 |
+ | F1 | Voice-over input: PCM 16 and 24 bit, mono and stereo, extensible PCM; MP3, M4A, 44.1 kHz, 8 bit, 32-bit float | first group accepted unchanged; second rejected, nothing converted | A4 |
+ 
++## Audio preview cases (A2)
++S cases use a fake audio device (`packages/scene-runtime/tests/audio-transport.test.ts`). B cases use Chromium's Web Audio (`tests/browser/audio.test.ts`). Speaker output and waiting for autoplay permission in a real browser are checked by hand.
++
++| ID | Case | Expected |
++|---|---|---|
++| S1 | Play from the start | sample 0 scheduled; frame follows the device time |
++| S2 | Pause, resume | silent and held; resumes at the shown frame |
++| S3 | Seek forward and backward | offset of the target frame |
++| S4 | Stop, play, restart | silent at 0; starts at sample 0 |
++| S5 | Cut during playback; choosing a scene | same source; rescheduled |
++| S6 | Every frame | offset `frame * spf`; buffer equals the A1 mix |
++| S7, S8 | No cues; no audio assets | no device; plays on the normal clock |
++| S9 | Audio missing or not decodable after loading | reason reported; picture plays |
++| S10 | 2000 mixed operations | one source while playing, else none |
++| S11 | End of timeline | last frame's audio plays out |
++| S12 | Destroy while playing; abort while preparing | source stopped, device closed or never opened |
++| S13 | No Web Audio; device not at 48 kHz | reason reported; picture plays |
++| S14 | Suspended, interrupted, refused, failing device | picture waits, or falls back |
++| B1 | Play, seek, scene change, resume | shown frame at most 1 from the audio frame |
++| B2 | Play near the end | offset of the frame; ends after the last frame |
++| B3 | Offline render from frame 310 | same samples as the mixer |
++| B4 | No device; destroy | picture plays; context closed |
++
++The Studio browser test counts sounding sources in Chromium through every control and checks a browser without Web Audio.
++
+ ## Visual regression cases
+ 
+ | ID | Subject | Check |
+diff --git a/packages/scene-runtime/README.md b/packages/scene-runtime/README.md
+index e07b71a..83e3a4d 100644
+--- a/packages/scene-runtime/README.md
++++ b/packages/scene-runtime/README.md
+@@ -2,7 +2,7 @@
+ 
+ Deterministic scene runtime. Uses a CAS-owned frame evaluator (ADR-003). Never executes package code.
+ 
+-Current state (Phase 2D): package loading, runtime model, asset resolution, errors, frame evaluator, scene renderer, playback. No preview page yet.
++Current state (A2): package loading, runtime model, asset resolution, errors, frame evaluator, scene renderer, playback with sound. Captions are not drawn yet.
+ 
+ ```ts
+ const pkg = await loadPackage(files); // Map<path, Uint8Array>; throws PackageLoadError
+@@ -37,7 +37,23 @@ player.stop(); // back to global frame 0
+ player.destroy();
+ ```
+ 
+-The global integer frame is the only position. The clock only picks the frame that is due: a late tick skips frames. Reaching the last frame pauses, and `play()` then starts over. `createPlaybackController` is the same logic without a DOM. Playback is silent.
++The global integer frame is the only position. The clock only picks the frame that is due: a late tick skips frames. Reaching the last frame pauses, and `play()` then starts over. `createPlaybackController` is the same logic without a DOM.
++
++## Sound
++
++```ts
++const player = await createPlayer(host, pkg, { audio: true }); // resolves when the mix is ready
++player.audio.getState(); // none | ready | suspended | unavailable (with reason)
++player.audio.subscribe((state) => {});
++```
++
++Silent unless `audio` is given. `@cas/audio` mixes the whole timeline once into one `AudioBuffer`; each play or seek starts one source at sample `frame * spf`, after stopping the previous one. While sound works, the audio device's time is the playback clock (ADR-004 section 6), and the last frame lasts its full duration. `play()` must be called from a user gesture the first time, or the browser keeps the device suspended and the picture waits. If sound cannot be prepared or started, the picture plays on the normal clock and the state gives the reason.
++
++A package the validator rejects (a missing or invalid WAV, for example) still does not load at all.
++
++Limits:
++- The mix is held as 32-bit float stereo: about 230 MB for 10 minutes. Mixing 10 minutes took 1 to 4 s in Node on one core; browsers are not measured.
++- The picture follows the device's processing time, not the speaker. On high-latency outputs (Bluetooth) the sound arrives after the picture; `outputLatency` is not compensated.
+ 
+ ## Tests
+ 
+diff --git a/packages/scene-runtime/package.json b/packages/scene-runtime/package.json
+index 89dc919..dc560bf 100644
+--- a/packages/scene-runtime/package.json
++++ b/packages/scene-runtime/package.json
+@@ -16,6 +16,7 @@
+     "test:browser": "vitest run --config vitest.browser.config.ts"
+   },
+   "dependencies": {
++    "@cas/audio": "workspace:*",
+     "@cas/contracts": "workspace:*"
+   },
+   "devDependencies": {
+diff --git a/packages/scene-runtime/src/index.ts b/packages/scene-runtime/src/index.ts
+index 62f6e5d..c53f57d 100644
+--- a/packages/scene-runtime/src/index.ts
++++ b/packages/scene-runtime/src/index.ts
+@@ -7,5 +7,6 @@ export { ease } from './evaluator/easing.js';
+ export type * from './evaluator/render-state.js';
+ export { mountScene, type MountOptions, type SceneRenderer } from './renderer/render.js';
+ export { apply, cameraMatrix, elementMatrix, multiply, partTransforms, type Matrix, type PartTransform, type Point } from './renderer/transforms.js';
+-export { createPlaybackController, type Clock, type ControllerOptions, type PlaybackController, type PlaybackState, type PlaybackStatus, type Timeline } from './playback/controller.js';
++export { createPlaybackController, type AudioTransport, type Clock, type ControllerOptions, type PlaybackController, type PlaybackState, type PlaybackStatus, type Timeline } from './playback/controller.js';
+ export { createPlayer, type Player, type PlayerOptions } from './playback/player.js';
++export { createPreviewAudio, type AudioState, type PreviewAudio, type PreviewAudioOptions } from './playback/audio.js';
+diff --git a/packages/scene-runtime/src/playback/audio.ts b/packages/scene-runtime/src/playback/audio.ts
+new file mode 100644
+index 0000000..e003c77
+--- /dev/null
++++ b/packages/scene-runtime/src/playback/audio.ts
+@@ -0,0 +1,160 @@
++/**
++ * Preview sound: the package's cues mixed once by @cas/audio (the only mixer), then played
++ * from one AudioBuffer. A position is a frame, and frame F starts at sample F * spf.
++ *
++ * Nothing here can stop the picture: if sound cannot be prepared or started, the state
++ * says why and the given clock is used.
++ */
++import { buildTimeline, createMixer, parseWav, SAMPLE_RATE, samplesPerFrame, type WavSource } from '@cas/audio';
++import type { RuntimePackage } from '../model.js';
++import type { AudioTransport, Clock } from './controller.js';
++
++export type AudioState =
++  /** The package has no audio cues, or sound was not asked for. */
++  | { readonly status: 'none' }
++  /** `suspended`: the browser is not letting the device run; play() asks it to. */
++  | { readonly status: 'ready' | 'suspended' }
++  | { readonly status: 'unavailable'; readonly reason: string };
++
++export interface PreviewAudioOptions {
++  /** Default: a 48 000 Hz AudioContext. It is closed by destroy(). */
++  readonly createContext?: () => AudioContext;
++  /** Gives up preparing the mix. */
++  readonly signal?: AbortSignal;
++}
++
++export interface PreviewAudio {
++  /** The clock to give the playback controller. */
++  readonly clock: Clock;
++  /** Absent when there is nothing to play. */
++  readonly transport?: AudioTransport;
++  getState(): AudioState;
++  subscribe(listener: (state: AudioState) => void): () => void;
++  destroy(): void;
++}
++
++/** Seconds between scheduling and the first sample, so that no sample is already late. */
++const LEAD = 0.02;
++/** Longest stretch of mixing before the page gets a turn, in ms. */
++const SLICE = 50;
++
++const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
++
++function silent(clock: Clock, state: AudioState): PreviewAudio {
++  return Object.freeze({ clock, getState: () => state, subscribe: () => () => {}, destroy: () => {} });
++}
++
++/** Without options the result is silent. Never rejects. */
++export async function createPreviewAudio(pkg: RuntimePackage, base: Clock, options?: PreviewAudioOptions): Promise<PreviewAudio> {
++  if (!options) return silent(base, { status: 'none' });
++  const { signal, createContext = () => new AudioContext({ sampleRate: SAMPLE_RATE }) } = options;
++
++  let context: AudioContext | undefined;
++  let buffer: AudioBuffer;
++  try {
++    const timeline = buildTimeline({ manifest: pkg.manifest, scenes: pkg.scenes.map((s) => s.data) });
++    if (timeline.cues.length === 0) return silent(base, { status: 'none' });
++
++    const sources = new Map<string, WavSource>();
++    const mixer = createMixer(timeline, (id) => {
++      let source = sources.get(id);
++      if (!source && pkg.assets.has(id)) {
++        source = parseWav(pkg.assets.resolve(id, 'audio').bytes);
++        sources.set(id, source);
++      }
++      return source;
++    });
++
++    signal?.throwIfAborted();
++    context = createContext();
++    if (context.sampleRate !== SAMPLE_RATE) throw new Error(`The audio device runs at ${context.sampleRate} Hz, not ${SAMPLE_RATE} Hz`);
++    buffer = context.createBuffer(2, mixer.totalSamples, SAMPLE_RATE);
++    const left = buffer.getChannelData(0);
++    const right = buffer.getChannelData(1);
++    let since = performance.now();
++    for (const chunk of mixer.chunks(SAMPLE_RATE)) {
++      left.set(chunk.left, chunk.start);
++      right.set(chunk.right, chunk.start);
++      if (performance.now() - since < SLICE) continue;
++      await new Promise((resolve) => setTimeout(resolve, 0));
++      signal?.throwIfAborted();
++      since = performance.now();
++    }
++  } catch (error) {
++    void context?.close().catch(() => {});
++    return silent(base, { status: 'unavailable', reason: describe(error) });
++  }
++  return playing(context, buffer, samplesPerFrame(pkg.fps), base);
++}
++
++function playing(context: AudioContext, buffer: AudioBuffer, spf: number, base: Clock): PreviewAudio {
++  let source: AudioBufferSourceNode | undefined;
++  let failure: AudioState | undefined;
++  let destroyed = false;
++  const listeners = new Set<(state: AudioState) => void>();
++
++  const getState = (): AudioState => failure ?? { status: context.state === 'running' ? 'ready' : 'suspended' };
++  const notify = () => {
++    for (const listener of [...listeners]) listener(getState());
++  };
++
++  const stop = () => {
++    const old = source;
++    if (!old) return;
++    source = undefined;
++    old.stop();
++    old.disconnect();
++  };
++
++  const fail = (error: unknown) => {
++    if (destroyed || failure) return;
++    failure = { status: 'unavailable', reason: describe(error) };
++    stop();
++    notify();
++  };
++
++  const start = (frame: number): number => {
++    // One source at a time: nothing can sound twice.
++    stop();
++    if (failure) return base.now();
++    try {
++      // Must happen inside the user's gesture, so it is not awaited.
++      if (context.state !== 'running') context.resume().catch(fail);
++      const when = Math.ceil((context.currentTime + LEAD) * SAMPLE_RATE) / SAMPLE_RATE;
++      const next = context.createBufferSource();
++      next.buffer = buffer;
++      next.connect(context.destination);
++      next.start(when, (frame * spf) / SAMPLE_RATE);
++      source = next;
++      return when * 1000;
++    } catch (error) {
++      fail(error);
++      return base.now();
++    }
++  };
++
++  context.addEventListener('statechange', notify);
++
++  return Object.freeze({
++    clock: Object.freeze({
++      // A suspended device does not advance, so the picture waits for the sound.
++      now: () => (failure ? base.now() : context.currentTime * 1000),
++      requestFrame: (callback: () => void) => base.requestFrame(callback),
++      cancelFrame: (handle: number) => base.cancelFrame(handle),
++    }),
++    transport: Object.freeze({ start, stop }),
++    getState,
++    subscribe(listener: (state: AudioState) => void) {
++      listeners.add(listener);
++      return () => { listeners.delete(listener); };
++    },
++    destroy() {
++      if (destroyed) return;
++      destroyed = true;
++      stop();
++      context.removeEventListener('statechange', notify);
++      listeners.clear();
++      void context.close().catch(() => {});
++    },
++  });
++}
+diff --git a/packages/scene-runtime/src/playback/controller.ts b/packages/scene-runtime/src/playback/controller.ts
+index 2f50e5d..8ebe2d1 100644
+--- a/packages/scene-runtime/src/playback/controller.ts
++++ b/packages/scene-runtime/src/playback/controller.ts
+@@ -56,8 +56,23 @@ export interface PlaybackController {
+   destroy(): void;
+ }
+ 
++/**
++ * Sound that follows the timeline (ADR-004 section 6). While one is given, the clock
++ * must run on the time of the audio device.
++ */
++export interface AudioTransport {
++  /**
++   * Silences what was scheduled, then schedules the timeline from `frame`.
++   * Returns the clock time at which that frame starts to sound.
++   */
++  start(frame: number): number;
++  stop(): void;
++}
++
+ export interface ControllerOptions {
+   readonly clock: Clock;
++  /** Without it playback is silent. */
++  readonly audio?: AudioTransport | undefined;
+   /** Draws a state. Runs before listeners; if it throws, playback pauses and listeners are told. */
+   readonly apply?: (state: PlaybackState) => void;
+ }
+@@ -65,7 +80,7 @@ export interface ControllerOptions {
+ /** Keeps rounding in elapsed * fps / 1000 from showing the previous frame at an exact boundary. */
+ const EPSILON = 1e-6;
+ 
+-export function createPlaybackController(timeline: Timeline, { clock, apply }: ControllerOptions): PlaybackController {
++export function createPlaybackController(timeline: Timeline, { clock, audio, apply }: ControllerOptions): PlaybackController {
+   const { fps, scenes } = timeline;
+   const last = scenes[scenes.length - 1];
+   if (!last) throw new RangeError('A timeline needs at least one scene');
+@@ -105,9 +120,17 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
+     handle = undefined;
+   };
+ 
+-  const anchor = () => {
+-    anchorFrame = frame;
+-    anchorTime = clock.now();
++  /** Starts counting time, and sound if there is any, from `from`. */
++  const run = (from: number) => {
++    // The transport can fail and re-enter seek; assigning afterwards keeps this call's anchor.
++    const time = audio ? audio.start(from) : clock.now();
++    anchorFrame = from;
++    anchorTime = time;
++  };
++
++  const halt = () => {
++    cancel();
++    audio?.stop();
+   };
+ 
+   const notify = () => {
+@@ -126,7 +149,7 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
+         stale = false;
+       } catch (error) {
+         stale = true;
+-        cancel();
++        halt();
+         status = 'paused';
+         notify();
+         throw error;
+@@ -143,14 +166,17 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
+     handle = undefined;
+     if (status !== 'playing') return;
+     // A late tick skips frames: playback follows real time.
+-    const due = anchorFrame + Math.floor(((clock.now() - anchorTime) * fps) / 1000 + EPSILON);
+-    if (due >= totalFrames - 1) {
++    // Sound is scheduled slightly ahead: until it starts, the frame does not move back.
++    const due = anchorFrame + Math.max(0, Math.floor(((clock.now() - anchorTime) * fps) / 1000 + EPSILON));
++    // With sound, the last frame lasts its whole duration so that its audio plays out.
++    if (due >= (audio ? totalFrames : totalFrames - 1)) {
++      audio?.stop();
+       change('paused', totalFrames - 1);
+       return;
+     }
+     // Scheduled first, so that a listener calling pause() cancels it.
+     schedule();
+-    change('playing', due);
++    change('playing', Math.min(due, totalFrames - 1));
+   };
+ 
+   const alive = () => {
+@@ -163,8 +189,7 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
+       throw new RuntimeError('FRAME_OUT_OF_RANGE', `Frame ${target} is not an integer in 0..${totalFrames - 1}`);
+     }
+     if (status === 'playing') {
+-      anchorFrame = target;
+-      anchorTime = clock.now();
++      run(target);
+       change('playing', target);
+     } else {
+       change('paused', target);
+@@ -177,23 +202,21 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
+     play() {
+       alive();
+       if (status === 'playing') return;
+-      const restart = frame === totalFrames - 1;
++      const from = frame === totalFrames - 1 ? 0 : frame;
+       cancel();
+-      anchorFrame = restart ? 0 : frame;
+-      anchorTime = clock.now();
++      run(from);
+       schedule();
+-      change('playing', anchorFrame);
++      change('playing', from);
+     },
+     pause() {
+       alive();
+       if (status !== 'playing') return;
+-      cancel();
+-      anchor();
++      halt();
+       change('paused', frame);
+     },
+     stop() {
+       alive();
+-      cancel();
++      halt();
+       change('stopped', 0);
+     },
+     seekScene(sceneId: string, sceneFrame = 0) {
+@@ -212,7 +235,7 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
+     },
+     destroy() {
+       destroyed = true;
+-      cancel();
++      halt();
+       listeners.clear();
+     },
+   });
+diff --git a/packages/scene-runtime/src/playback/player.ts b/packages/scene-runtime/src/playback/player.ts
+index 6bb6d76..67d2afb 100644
+--- a/packages/scene-runtime/src/playback/player.ts
++++ b/packages/scene-runtime/src/playback/player.ts
+@@ -2,16 +2,26 @@
+ import { evaluate } from '../evaluator/evaluate.js';
+ import type { RuntimePackage } from '../model.js';
+ import { mountScene, type MountOptions, type SceneRenderer } from '../renderer/render.js';
++import { createPreviewAudio, type AudioState, type PreviewAudio, type PreviewAudioOptions } from './audio.js';
+ import { createPlaybackController, type Clock, type PlaybackController, type PlaybackState } from './controller.js';
+ 
+ export interface PlayerOptions extends MountOptions {
+   /** Default: performance.now and requestAnimationFrame of the host's window. */
+   readonly clock?: Clock;
++  /**
++   * Plays the package's audio cues; `clock` then only schedules frames and is the
++   * fallback if sound fails. Default: silent. createPlayer resolves once the mix is ready.
++   */
++  readonly audio?: boolean | PreviewAudioOptions;
+ }
+ 
+ export interface Player extends PlaybackController {
+   /** Content in the package that is not drawn yet. */
+   readonly unsupported: readonly 'captions'[];
++  readonly audio: {
++    getState(): AudioState;
++    subscribe(listener: (state: AudioState) => void): () => void;
++  };
+ }
+ 
+ function windowClock(host: HTMLElement): Clock {
+@@ -25,13 +35,15 @@ function windowClock(host: HTMLElement): Clock {
+ 
+ /**
+  * Mounts every scene up front, so switching scenes during playback or seeking never
+- * waits for loading. Resolves showing global frame 0, stopped. Silent: no audio yet.
++ * waits for loading. Resolves showing global frame 0, stopped.
+  */
+ export async function createPlayer(host: HTMLElement, pkg: RuntimePackage, options: PlayerOptions = {}): Promise<Player> {
+   const root = host.ownerDocument.createElement('div');
+   root.style.cssText = 'all:initial;display:block;';
+   const views: { wrapper: HTMLElement; renderer: SceneRenderer }[] = [];
++  let sound: PreviewAudio | undefined;
+   const release = () => {
++    sound?.destroy();
+     views.forEach((v) => v.renderer.destroy());
+     root.remove();
+   };
+@@ -57,13 +69,21 @@ export async function createPlayer(host: HTMLElement, pkg: RuntimePackage, optio
+       views[visible]!.wrapper.style.display = 'block';
+     };
+ 
+-    const controller = createPlaybackController(pkg, { clock: options.clock ?? windowClock(host), apply: draw });
++    const audio = options.audio === true ? {} : options.audio || undefined;
++    sound = await createPreviewAudio(pkg, options.clock ?? windowClock(host), audio);
++    const controller = createPlaybackController(pkg, { clock: sound.clock, audio: sound.transport, apply: draw });
++    // Sound that fails during playback leaves the audio clock; anchor again on the other one.
++    sound.subscribe((state) => {
++      const { status, frame } = controller.getState();
++      if (state.status === 'unavailable' && status === 'playing') controller.seek(frame);
++    });
+     draw(controller.getState());
+     host.append(root);
+ 
+     return Object.freeze({
+       ...controller,
+       unsupported: Object.freeze([...new Set(views.flatMap((v) => v.renderer.unsupported))]),
++      audio: Object.freeze({ getState: sound.getState, subscribe: sound.subscribe }),
+       destroy() {
+         controller.destroy();
+         release();
+diff --git a/packages/scene-runtime/tests/audio-transport.test.ts b/packages/scene-runtime/tests/audio-transport.test.ts
+new file mode 100644
+index 0000000..bcc9335
+--- /dev/null
++++ b/packages/scene-runtime/tests/audio-transport.test.ts
+@@ -0,0 +1,352 @@
++/**
++ * Preview sound with a fake audio device (TEST_PLAN S1-S14). Time moves only when a test
++ * says so. The fake records every source, so "what is sounding" is exact.
++ */
++import { createHash } from 'node:crypto';
++import { buildTimeline, createMixer, parseWav } from '@cas/audio';
++import { describe, expect, it } from 'vitest';
++import { createPlaybackController, createPreviewAudio, loadPackage, type Clock, type RuntimePackage } from '../src/index.js';
++import { makeFiles } from './fixture.js';
++
++/** 16-bit mono 48 kHz: a ramp, so that every position has its own value. */
++function wav(samples: number): Uint8Array {
++  const out = Buffer.alloc(44 + samples * 2);
++  out.write('RIFF', 0); out.writeUInt32LE(out.length - 8, 4); out.write('WAVEfmt ', 8);
++  out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22);
++  out.writeUInt32LE(48_000, 24); out.writeUInt32LE(96_000, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34);
++  out.write('data', 36); out.writeUInt32LE(samples * 2, 40);
++  for (let i = 0; i < samples; i++) out.writeInt16LE((i % 2000) - 1000, 44 + i * 2);
++  return out;
++}
++
++/** Scenes of 60 and 30 frames with a looping bed and a cue in scene 2. */
++async function pkg(cues = true): Promise<RuntimePackage> {
++  const files = makeFiles((d) => {
++    if (!cues) return;
++    const bytes = wav(48_000);
++    d.assetIndex.assets.push({
++      id: 'tone', type: 'audio', path: 'audio/tone.wav', bytes: bytes.length,
++      sha256: createHash('sha256').update(bytes).digest('hex'), license: 'test',
++    });
++    d.manifest.audio = [{ id: 'bed', assetId: 'tone', bus: 'music', startFrame: 0, durationFrames: 90, loop: true }];
++    d.scenes[1].audio = [{ id: 'hit', assetId: 'tone', bus: 'sfx', startFrame: 5, durationFrames: 10 }];
++  });
++  if (cues) files.set('audio/tone.wav', wav(48_000));
++  return loadPackage(files);
++}
++
++interface FakeSource { when: number; offset: number; live: boolean; buffer: any }
++
++function fakeDevice({ state = 'running', resume = 'ok' }: { state?: string; resume?: 'ok' | 'reject' | 'ignore' } = {}) {
++  const sources: FakeSource[] = [];
++  const listeners = new Set<() => void>();
++  const device = {
++    sampleRate: 48_000, currentTime: 5, state, destination: {}, contexts: 0, closed: 0,
++    createBuffer(_channels: number, length: number) {
++      const data = [new Float32Array(length), new Float32Array(length)];
++      return { length, getChannelData: (c: number) => data[c]! };
++    },
++    createBufferSource() {
++      const source: FakeSource & Record<string, unknown> = {
++        when: 0, offset: 0, live: false, buffer: null,
++        connect: () => {}, disconnect: () => {},
++        start(when: number, offset: number) { Object.assign(source, { when, offset, live: true }); sources.push(source); },
++        stop() { source.live = false; },
++      };
++      return source;
++    },
++    async resume() {
++      if (resume === 'reject') throw new Error('not allowed');
++      if (resume === 'ok') device.setState('running');
++    },
++    async close() { device.closed++; device.state = 'closed'; },
++    addEventListener: (_: string, f: () => void) => { listeners.add(f); },
++    removeEventListener: (_: string, f: () => void) => { listeners.delete(f); },
++    setState(next: string) { device.state = next; listeners.forEach((f) => f()); },
++  };
++  return {
++    device,
++    sources,
++    live: () => sources.filter((s) => s.live),
++    createContext: () => { device.contexts++; return device as unknown as AudioContext; },
++  };
++}
++
++async function setup(options: { package?: RuntimePackage; device?: ReturnType<typeof fakeDevice> } = {}) {
++  const loaded = options.package ?? (await pkg());
++  const fake = options.device ?? fakeDevice();
++  let wall = 1000;
++  const pending = new Map<number, () => void>();
++  let serial = 0;
++  const base: Clock = {
++    now: () => wall,
++    requestFrame: (f) => { pending.set(++serial, f); return serial; },
++    cancelFrame: (h) => { pending.delete(h); },
++  };
++  const sound = await createPreviewAudio(loaded, base, { createContext: fake.createContext });
++  const player = createPlaybackController(loaded, { clock: sound.clock, audio: sound.transport });
++  sound.subscribe((s) => {
++    const { status, frame } = player.getState();
++    if (s.status === 'unavailable' && status === 'playing') player.seek(frame);
++  });
++  /** Moves both the wall clock and, while it runs, the audio device. */
++  const advance = (ms: number) => {
++    wall += ms;
++    if (fake.device.state === 'running') fake.device.currentTime += ms / 1000;
++    const due = [...pending.values()];
++    pending.clear();
++    due.forEach((f) => f());
++  };
++  /** Advances to the middle of the n-th frame after the scheduled sound starts. */
++  const reach = (n: number) => {
++    const { when } = fake.live()[0]!;
++    advance((when - fake.device.currentTime) * 1000 + ((n + 0.5) * 1000) / 30);
++  };
++  const at = () => [player.getState().status, player.getState().frame];
++  /** Frame at which each sounding source was started. */
++  const sounding = () => fake.live().map((s) => s.offset * 30);
++  return { ...fake, package: loaded, sound, player, advance, reach, at, sounding, pending };
++}
++
++describe('transport', () => {
++  it('S1 schedules sample 0 on play and the picture follows the audio position', async () => {
++    const t = await setup();
++    expect(t.sounding()).toEqual([]);
++    t.player.play();
++    expect(t.sounding()).toEqual([0]);
++    expect(t.live()[0]!.when).toBeGreaterThan(5);
++    t.advance(5); // before the scheduled start
++    expect(t.at()).toEqual(['playing', 0]);
++    for (const n of [1, 2, 17, 59]) {
++      t.reach(n);
++      expect(t.at()).toEqual(['playing', n]);
++    }
++    expect(t.sources).toHaveLength(1);
++  });
++
++  it('S2 pause silences and holds; resume schedules the shown frame', async () => {
++    const t = await setup();
++    t.player.play();
++    t.reach(12);
++    t.player.pause();
++    expect(t.sounding()).toEqual([]);
++    t.advance(60_000);
++    expect(t.at()).toEqual(['paused', 12]);
++    t.player.play();
++    expect(t.sounding()).toEqual([expect.closeTo(12, 9)]);
++    t.reach(3);
++    expect(t.at()).toEqual(['playing', 15]);
++  });
++
++  it('S3 seeks forward and backward, paused and playing', async () => {
++    const t = await setup();
++    t.player.seek(40);
++    expect([t.at(), t.sounding()]).toEqual([['paused', 40], []]);
++    t.player.play();
++    for (const frame of [80, 7, 61, 0]) {
++      t.player.seek(frame);
++      expect(t.sounding()).toEqual([expect.closeTo(frame, 9)]);
++      t.reach(2);
++      expect(t.at()).toEqual(['playing', frame + 2]);
++    }
++  });
++
++  it('S4 stop silences and returns to 0; play and restart begin at sample 0', async () => {
++    const t = await setup();
++    t.player.play();
++    t.reach(30);
++    t.player.stop();
++    expect([t.at(), t.sounding(), t.pending.size]).toEqual([['stopped', 0], [], 0]);
++    t.player.play();
++    expect(t.sounding()).toEqual([0]);
++    t.reach(20);
++    // Restart while playing.
++    t.player.seek(0);
++    t.player.play();
++    expect([t.at(), t.sounding()]).toEqual([['playing', 0], [0]]);
++  });
++
++  it('S5 a cut during playback leaves the one source alone; choosing a scene reschedules', async () => {
++    const t = await setup();
++    t.player.seek(58);
++    t.player.play();
++    t.reach(4);
++    expect(t.player.getState().sceneId).toBe('scene-002');
++    expect(t.sources).toHaveLength(1);
++    t.player.seekScene('scene-001', 3);
++    expect(t.sounding()).toEqual([expect.closeTo(3, 9)]);
++    t.player.seekScene('scene-002');
++    expect(t.sounding()).toEqual([expect.closeTo(60, 9)]);
++  });
++
++  it('S6 maps every frame to sample frame * 1600 of the A1 mix', async () => {
++    const t = await setup();
++    for (let frame = 0; frame < 89; frame++) {
++      t.player.seek(frame);
++      t.player.play();
++      expect(Math.abs(t.live()[0]!.offset * 48_000 - frame * 1600)).toBeLessThan(1e-6);
++      t.player.pause();
++    }
++    const mixer = createMixer(
++      buildTimeline({ manifest: t.package.manifest, scenes: t.package.scenes.map((s) => s.data) }),
++      () => parseWav(wav(48_000)),
++    );
++    const whole = mixer.mix(0, mixer.totalSamples);
++    const { buffer } = t.sources[0]!;
++    expect(buffer.length).toBe(90 * 1600);
++    expect(buffer.getChannelData(0)).toEqual(Float32Array.from(whole.left));
++    expect(buffer.getChannelData(1)).toEqual(Float32Array.from(whole.right));
++  });
++
++  it('S11 the last frame plays out its sound before playback pauses', async () => {
++    const t = await setup();
++    t.player.play();
++    t.reach(89);
++    expect([t.at(), t.live().length]).toEqual([['playing', 89], 1]);
++    t.reach(90);
++    expect([t.at(), t.live().length, t.pending.size]).toEqual([['paused', 89], 0, 0]);
++    t.player.play();
++    expect([t.at(), t.sounding()]).toEqual([['playing', 0], [0]]);
++  });
++});
++
++describe('no double audio', () => {
++  it('S10 never has more than one source, and none unless playing', async () => {
++    const t = await setup();
++    // A fixed sequence, so that a failure can be repeated.
++    let seed = 7;
++    const random = (n: number) => (seed = (seed * 48_271) % 2_147_483_647) % n;
++    for (let i = 0; i < 2000; i++) {
++      const op = random(7);
++      if (op === 0) t.player.play();
++      else if (op === 1) t.player.pause();
++      else if (op === 2) t.player.stop();
++      else if (op === 3) t.player.seek(random(90));
++      else if (op === 4) t.player.seekScene('scene-002', random(30));
++      else t.advance(random(200));
++      expect(t.live().length, `step ${i}`).toBe(t.player.getState().status === 'playing' ? 1 : 0);
++    }
++    expect(t.sources.length).toBeGreaterThan(200);
++  });
++
++  it('S12 destroy while playing silences the source and closes the device', async () => {
++    const t = await setup();
++    t.player.play();
++    t.player.destroy();
++    t.sound.destroy();
++    t.sound.destroy();
++    expect([t.live().length, t.device.closed, t.pending.size]).toEqual([0, 1, 0]);
++  });
++
++  it('S12 an aborted preparation opens no device', async () => {
++    const fake = fakeDevice();
++    const abort = new AbortController();
++    abort.abort();
++    const loaded = await pkg();
++    const clock: Clock = { now: () => 0, requestFrame: () => 1, cancelFrame: () => {} };
++    const sound = await createPreviewAudio(loaded, clock, { createContext: fake.createContext, signal: abort.signal });
++    expect([sound.getState().status, sound.transport, fake.device.contexts]).toEqual(['unavailable', undefined, 0]);
++  });
++});
++
++describe('without sound, the picture still plays', () => {
++  const playsOnWallClock = (t: Awaited<ReturnType<typeof setup>>) => {
++    t.player.play();
++    t.advance(1000);
++    expect(t.at()).toEqual(['playing', 30]);
++  };
++
++  it('S7 S8 opens no device for a package without cues or audio assets', async () => {
++    const t = await setup({ package: await pkg(false) });
++    expect([t.sound.getState(), t.sound.transport, t.device.contexts]).toEqual([{ status: 'none' }, undefined, 0]);
++    playsOnWallClock(t);
++  });
++
++  it('S9 reports audio that cannot be decoded, and closes nothing it did not open', async () => {
++    const loaded = await pkg();
++    // The loader rejects such a file, so break it behind the loader's back.
++    const broken: RuntimePackage = {
++      ...loaded,
++      assets: { ...loaded.assets, resolve: (id, ...types) => ({ ...loaded.assets.resolve(id, ...types), bytes: new Uint8Array(20) }) },
++    };
++    const t = await setup({ package: broken });
++    expect(t.sound.getState()).toEqual({ status: 'unavailable', reason: 'Not a RIFF WAVE file' });
++    expect(t.device.contexts).toBe(0);
++    playsOnWallClock(t);
++  });
++
++  it('S9 reports a missing audio asset', async () => {
++    const loaded = await pkg();
++    const t = await setup({ package: { ...loaded, assets: { ...loaded.assets, has: () => false } } });
++    expect(t.sound.getState()).toMatchObject({ status: 'unavailable', reason: expect.stringContaining('No audio for asset') });
++    playsOnWallClock(t);
++  });
++
++  it('S13 survives a browser without Web Audio and a device at another rate', async () => {
++    const none = fakeDevice();
++    none.createContext = () => { throw new ReferenceError('AudioContext is not defined'); };
++    const t = await setup({ device: none });
++    expect(t.sound.getState()).toEqual({ status: 'unavailable', reason: 'AudioContext is not defined' });
++    playsOnWallClock(t);
++
++    const other = fakeDevice();
++    other.device.sampleRate = 44_100;
++    const u = await setup({ device: other });
++    expect(u.sound.getState().status).toBe('unavailable');
++    expect(other.device.closed).toBe(1);
++    playsOnWallClock(u);
++  });
++
++  it('S14 waits while the device is suspended and continues when it runs', async () => {
++    const t = await setup({ device: fakeDevice({ state: 'suspended', resume: 'ignore' }) });
++    const seen: string[] = [];
++    t.sound.subscribe((s) => seen.push(s.status));
++    t.player.play();
++    t.advance(5000);
++    expect([t.at(), t.sound.getState().status]).toEqual([['playing', 0], 'suspended']);
++    t.device.setState('running');
++    t.reach(9);
++    expect(t.at()).toEqual(['playing', 9]);
++    // An interruption in the middle holds the picture where the sound is.
++    t.device.setState('interrupted');
++    t.advance(5000);
++    expect(t.at()).toEqual(['playing', 9]);
++    expect(seen).toEqual(['ready', 'suspended']);
++  });
++
++  it('S14 gets permission inside play()', async () => {
++    const t = await setup({ device: fakeDevice({ state: 'suspended' }) });
++    t.player.play();
++    expect(t.device.state).toBe('running');
++    t.reach(6);
++    expect(t.at()).toEqual(['playing', 6]);
++  });
++
++  it('S14 falls back to the other clock when the browser refuses sound', async () => {
++    const t = await setup({ device: fakeDevice({ state: 'suspended', resume: 'reject' }) });
++    t.player.play();
++    await Promise.resolve();
++    await Promise.resolve();
++    expect([t.sound.getState(), t.live().length]).toEqual([{ status: 'unavailable', reason: 'not allowed' }, 0]);
++    t.advance(1000);
++    expect(t.at()).toEqual(['playing', 30]);
++  });
++
++  it('S14 falls back when a source cannot be started', async () => {
++    const t = await setup();
++    t.player.play();
++    t.reach(10);
++    t.device.createBufferSource = () => { throw new Error('device lost'); };
++    t.player.seek(20);
++    expect(t.sound.getState()).toEqual({ status: 'unavailable', reason: 'device lost' });
++    t.advance(1000);
++    expect([t.at(), t.live().length]).toEqual([['playing', 50], 0]);
++  });
++
++  it('rejects an invalid seek without touching the sound', async () => {
++    const t = await setup();
++    t.player.play();
++    for (const bad of [-1, 90, 1.5, NaN]) expect(() => t.player.seek(bad)).toThrow();
++    expect([t.live().length, t.sources.length]).toEqual([1, 1]);
++  });
++});
+diff --git a/packages/scene-runtime/tests/browser/audio.test.ts b/packages/scene-runtime/tests/browser/audio.test.ts
+new file mode 100644
+index 0000000..b59e793
+--- /dev/null
++++ b/packages/scene-runtime/tests/browser/audio.test.ts
+@@ -0,0 +1,155 @@
++/** Preview sound in headless Chromium with a real AudioContext (TEST_PLAN B1-B4). */
++import type { Page } from 'playwright';
++import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
++import { sampleFiles, startBrowser } from './harness.js';
++
++let browser: Awaited<ReturnType<typeof startBrowser>>;
++let page: Page;
++beforeAll(async () => { browser = await startBrowser(); });
++afterAll(async () => { await browser?.close(); });
++afterEach(async () => { await page.close(); });
++
++beforeEach(async () => {
++  page = await browser.page();
++  await page.evaluate(async (packageFiles) => {
++    const w = window as any;
++    const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
++    w.pkg = await w.cas.loadPackage(new Map(Object.entries(packageFiles).map(([p, b]) => [p, bytes(b)])));
++    // Records every source the real context makes.
++    w.live = [];
++    w.starts = [];
++    w.createContext = () => {
++      const context = new AudioContext({ sampleRate: 48_000 });
++      const make = context.createBufferSource.bind(context);
++      context.createBufferSource = () => {
++        const source = make();
++        const start = source.start.bind(source);
++        const stop = source.stop.bind(source);
++        source.start = (when = 0, offset = 0) => { w.live.push(source); w.starts.push({ when, offset }); start(when, offset); };
++        source.stop = () => { w.live.splice(w.live.indexOf(source), 1); stop(); };
++        return source;
++      };
++      w.context = context;
++      return context;
++    };
++  }, sampleFiles());
++});
++
++/**
++ * A player with sound, started by a real click. Playwright's evaluate already counts as a
++ * user gesture, so waiting for permission is tested with a fake device (S14), not here.
++ */
++async function start(createContext = 'createContext') {
++  await page.evaluate(async (name) => {
++    const w = window as any;
++    w.player = await w.cas.createPlayer(document.getElementById('host'), w.pkg, { scale: 0.25, audio: { createContext: w[name] } });
++    document.querySelector('body > button')?.remove();
++    const button = document.createElement('button');
++    button.textContent = 'go';
++    button.style.cssText = 'position:fixed;right:0;top:0;';
++    button.onclick = () => w.player.play();
++    document.body.append(button);
++  }, createContext);
++}
++const play = () => page.getByRole('button', { name: 'go' }).click();
++const run = <T>(script: string) => page.evaluate(script) as Promise<T>;
++
++/**
++ * Largest difference between the shown frame and the frame the audio is in, over `ms` of
++ * playback. This check can run before the player's own tick, hence whole frames.
++ */
++const drift = (ms: number) => page.evaluate((ms) => new Promise<{ worst: number; samples: number }>((resolve) => {
++  const w = window as any;
++  const { when, offset } = w.starts.at(-1)!;
++  const end = performance.now() + ms;
++  let worst = 0;
++  let samples = 0;
++  const check = () => {
++    const position = (offset + Math.max(0, w.context.currentTime - when)) * 30;
++    worst = Math.max(worst, Math.abs(Math.floor(position + 1e-6) - w.player.getState().frame));
++    samples++;
++    if (performance.now() < end) requestAnimationFrame(check);
++    else resolve({ worst, samples });
++  };
++  requestAnimationFrame(check);
++}), ms);
++
++describe('real AudioContext', () => {
++  it('B1 keeps the frame within one frame of the audio through play, seek, pause and scenes', async () => {
++    await start();
++    await play();
++    await page.waitForFunction('player.audio.getState().status === "ready" && player.getState().frame >= 3');
++    const checks = [await drift(1500)];
++    for (const jump of ['player.seek(300)', 'player.seek(40)', 'player.seekScene("scene-002", 20)', 'player.pause(); player.play()']) {
++      await run(jump);
++      await page.waitForFunction('context.currentTime > starts.at(-1).when + 0.1');
++      checks.push(await drift(600));
++      expect(await run('[live.length, player.getState().status]')).toEqual([1, 'playing']);
++    }
++    for (const { worst, samples } of checks) {
++      expect(samples).toBeGreaterThan(10);
++      expect(worst).toBeLessThanOrEqual(1);
++    }
++    await run('player.pause()');
++    expect(await run('live.length')).toBe(0);
++    console.log('largest difference in frames:', Math.max(...checks.map((c) => c.worst)));
++  });
++
++  it('B2 schedules the offset of the shown frame and ends after the last frame', async () => {
++    await start();
++    await run('player.seek(435)');
++    await play();
++    expect(await run('Math.round(starts[0].offset * 48000)')).toBe(435 * 1600);
++    await page.waitForFunction('player.getState().status === "paused"');
++    expect(await run('[player.getState().frame, live.length, context.currentTime >= starts[0].when + 0.5]')).toEqual([449, 0, true]);
++  });
++
++  it('B3 renders exactly the samples of the A1 mixer from the chosen frame', async () => {
++    const different = await page.evaluate(async () => {
++      const w = window as any;
++      const { buildTimeline, createMixer, parseWav } = w.casAudio;
++      const frame = 310;
++      const count = 48_000;
++      const offline = new OfflineAudioContext(2, count, 48_000);
++      const device = {
++        sampleRate: 48_000, currentTime: 0, state: 'running', destination: offline.destination,
++        createBuffer: offline.createBuffer.bind(offline), createBufferSource: offline.createBufferSource.bind(offline),
++        resume: async () => {}, close: async () => {}, addEventListener: () => {}, removeEventListener: () => {},
++      };
++      const sound = await w.cas.createPreviewAudio(w.pkg, {}, { createContext: () => device });
++      const at = Math.round((sound.transport.start(frame) / 1000) * 48_000);
++      const out = await offline.startRendering();
++
++      const mixer = createMixer(
++        buildTimeline({ manifest: w.pkg.manifest, scenes: w.pkg.scenes.map((s: any) => s.data) }),
++        (id: string) => parseWav(w.pkg.assets.resolve(id, 'audio').bytes),
++      );
++      const expected = mixer.mix(frame * 1600, count - at);
++      let wrong = 0;
++      for (const [c, channel] of [expected.left, expected.right].entries()) {
++        const got = out.getChannelData(c);
++        for (let i = 0; i < count; i++) {
++          const want = i < at ? 0 : Math.fround(channel[i - at]);
++          if (Math.abs(got[i]! - want) > 1e-6) wrong++;
++        }
++      }
++      return { wrong, loud: expected.left.some((v: number) => Math.abs(v) > 0.05), at };
++    });
++    expect(different).toEqual({ wrong: 0, loud: true, at: 960 });
++  });
++
++  it('B4 keeps drawing when no audio device can be made, and closes it on destroy', async () => {
++    await page.evaluate(() => { (window as any).broken = () => { throw new Error('no device'); }; });
++    await start('broken');
++    expect(await run('player.audio.getState()')).toEqual({ status: 'unavailable', reason: 'no device' });
++    await play();
++    await page.waitForFunction('player.getState().frame >= 6');
++    await run('player.destroy()');
++
++    await start();
++    await play();
++    await run('player.destroy()');
++    await page.waitForFunction('context.state === "closed"');
++    expect(await run('live.length')).toBe(0);
++  });
++});
+diff --git a/packages/scene-runtime/tests/browser/entry.ts b/packages/scene-runtime/tests/browser/entry.ts
+index 6e87e9a..7c47135 100644
+--- a/packages/scene-runtime/tests/browser/entry.ts
++++ b/packages/scene-runtime/tests/browser/entry.ts
+@@ -2,3 +2,6 @@
+ import * as runtime from '../../src/index.js';
+ 
+ Object.assign(globalThis, { cas: runtime });
++import * as audio from '@cas/audio';
++
++Object.assign(globalThis, { casAudio: audio });
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 0efd9a6..a47fcf9 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -90,6 +90,9 @@ importers:
+ 
+   packages/scene-runtime:
+     dependencies:
++      '@cas/audio':
++        specifier: workspace:*
++        version: link:../audio
+       '@cas/contracts':
+         specifier: workspace:*
+         version: link:../contracts

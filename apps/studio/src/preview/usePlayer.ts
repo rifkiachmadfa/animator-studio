@@ -1,4 +1,4 @@
-import { createPlayer, loadPackage, type PackageFiles, type PlaybackState, type Player, type RuntimePackage } from '@cas/scene-runtime';
+import { createPlayer, loadPackage, type AudioState, type PackageFiles, type PlaybackState, type Player, type RuntimePackage } from '@cas/scene-runtime';
 import { useEffect, useState, type RefObject } from 'react';
 
 export type LoadFiles = (signal: AbortSignal) => Promise<PackageFiles>;
@@ -6,7 +6,7 @@ export type LoadFiles = (signal: AbortSignal) => Promise<PackageFiles>;
 export type PlayerSession =
   | { status: 'loading' }
   | { status: 'error'; error: unknown }
-  | { status: 'ready'; pkg: RuntimePackage; player: Player; state: PlaybackState };
+  | { status: 'ready'; pkg: RuntimePackage; player: Player; state: PlaybackState; audio: AudioState };
 
 /** Loads a package and keeps one player mounted in `host`, at stage size. */
 export function usePlayer(host: RefObject<HTMLDivElement | null>, loadFiles: LoadFiles): PlayerSession {
@@ -23,14 +23,16 @@ export function usePlayer(host: RefObject<HTMLDivElement | null>, loadFiles: Loa
     void (async () => {
       try {
         const pkg = await loadPackage(await loadFiles(abort.signal));
-        const created = await createPlayer(mount, pkg, { scale: 1 });
+        const created = await createPlayer(mount, pkg, { scale: 1, audio: { signal: abort.signal } });
         if (abort.signal.aborted) {
           created.destroy();
           return;
         }
         player = created;
-        created.subscribe((state) => setSession({ status: 'ready', pkg, player: created, state }));
-        setSession({ status: 'ready', pkg, player: created, state: created.getState() });
+        const publish = () => setSession({ status: 'ready', pkg, player: created, state: created.getState(), audio: created.audio.getState() });
+        created.subscribe(publish);
+        created.audio.subscribe(publish);
+        publish();
       } catch (error) {
         if (!abort.signal.aborted) setSession({ status: 'error', error });
       }

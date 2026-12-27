@@ -37,7 +37,7 @@ build/v<N> -> validator -> evaluate(frame) -> renderer
 - **Tests:** unit per case with golden PCM; integration: mix of the sample twice and against stored values; regression: sample pictures unchanged.
 - **Docs:** TEST_PLAN, PACKAGE_SPEC section 5 (warning), COMPATIBILITY changelog (new codes, `validatorVersion`), sample README.
 
-**Status:** implemented, awaiting owner approval. Choices made while implementing:
+**Status:** approved. Choices made while implementing:
 - The validator applies the WAV, source-length, polyphony and cue-count rules, so `@cas/contracts` depends on `@cas/audio`; `@cas/audio` has no dependencies.
 - A source is decoded range by range. The encoded WAV bytes of each used source stay in memory; decoded audio and the mix do not. `SampleSource` allows a file-backed source later.
 - The mixer returns `Float64Array` stereo and, per range, the number of clipped sample frames.
@@ -48,6 +48,19 @@ build/v<N> -> validator -> evaluate(frame) -> renderer
 - **Accept:** play, pause, resume, stop, seek and scene selection schedule the sample offset of the shown frame; position differs from the frame by at most one frame in the browser test; end of timeline plays the last frame's audio.
 - **Tests:** unit with a fake audio clock; browser tests with a real `AudioContext`; manual listening check by the owner.
 - **Docs:** scene-runtime README, progress file.
+
+**Status:** implemented, awaiting the manual listening check and owner approval. Choices made while implementing:
+- Sound is opt-in on `createPlayer`; `scene-runtime` depends on `@cas/audio`.
+- The whole timeline is mixed once before the player is ready; one `AudioBufferSourceNode` plays it from the chosen sample.
+- A source starts 20 ms ahead of the device time.
+- The browser test compares the shown frame with the frame the audio is in (at most 1 apart).
+- Output latency is not compensated (ADR-004 names `currentTime`). Changing that needs an owner decision.
+
+Manual listening check (owner), with `pnpm --filter @cas/studio dev`:
+1. Press Play in a freshly loaded page: sound starts with the picture.
+2. Footsteps, door creak, heartbeat and sting fall on their actions.
+3. Pause, resume, scrub, change scene and Restart: no doubled or lingering sound.
+4. Repeat on Safari or iOS (silent switch off) and once with Bluetooth headphones; note any lag.
 
 ### A3: Caption drawing
 - **Scope:** draw captions per spec section 12; missing glyph detection.

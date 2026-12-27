@@ -1,13 +1,14 @@
-import { PackageLoadError, type RuntimePackage } from '@cas/scene-runtime';
+import { PackageLoadError, type AudioState } from '@cas/scene-runtime';
 import { useRef } from 'react';
 import { Controls } from './Controls.js';
 import { Stage } from './Stage.js';
 import { usePlayer, type LoadFiles } from './usePlayer.js';
 
-/** What the package contains that this preview does not output. */
-function missingOutput(pkg: RuntimePackage, unsupported: readonly string[]): string[] {
-  const hasAudio = (pkg.manifest.audio?.length ?? 0) > 0 || pkg.scenes.some((s) => s.data.audio.length > 0);
-  return [...unsupported, ...(hasAudio ? ['audio'] : [])];
+/** Says why nothing can be heard, when something should. */
+function soundNotice(audio: AudioState, playing: boolean): string | undefined {
+  if (audio.status === 'unavailable') return `The preview is silent: ${audio.reason}`;
+  if (audio.status === 'suspended' && playing) return 'Waiting for the browser to allow sound. Press Pause, then Play.';
+  return undefined;
 }
 
 function LoadError({ error }: { error: unknown }) {
@@ -33,18 +34,20 @@ export function PreviewPage({ loadFiles }: { loadFiles: LoadFiles }) {
   const ready = session.status === 'ready' ? session : undefined;
   // Until the manifest is read, assume the portrait format.
   const stage = ready?.pkg.manifest.stage ?? { width: 1080, height: 1920 };
-  const missing = ready ? missingOutput(ready.pkg, ready.player.unsupported) : [];
+  const missing = ready?.player.unsupported ?? [];
+  const notice = ready && soundNotice(ready.audio, ready.state.status === 'playing');
 
   return (
     <main className="mx-auto flex h-full min-h-[560px] max-w-3xl flex-col gap-3 bg-neutral-950 p-4 text-neutral-100">
       <header>
         <h1 className="text-lg font-semibold">{ready?.pkg.manifest.title ?? 'CAS Studio Preview'}</h1>
         {missing.length > 0 && <p className="text-sm text-amber-400">Not in this preview yet: {missing.join(', ')}.</p>}
+        {notice && <p role="status" className="text-sm text-amber-400">{notice}</p>}
       </header>
       {session.status === 'loading' && <p role="status" className="text-sm text-neutral-400">Loading package…</p>}
       {session.status === 'error' && <LoadError error={session.error} />}
       <Stage host={host} width={stage.width} height={stage.height} />
-      {ready && <Controls pkg={ready.pkg} player={ready.player} state={ready.state} />}
+      {ready && <Controls pkg={ready.pkg} player={ready.player} state={ready.state} audio={ready.audio} />}
     </main>
   );
 }

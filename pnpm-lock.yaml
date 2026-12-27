@@ -90,6 +90,9 @@ importers:
 
   packages/scene-runtime:
     dependencies:
+      '@cas/audio':
+        specifier: workspace:*
+        version: link:../audio
       '@cas/contracts':
         specifier: workspace:*
         version: link:../contracts

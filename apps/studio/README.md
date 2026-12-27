@@ -2,9 +2,9 @@
 
 React + TypeScript + Vite + Tailwind CSS. Planned modules: dashboard, projects, episodes, storyboard, scene editor, asset/character library, preview, timeline inspector, render queue and settings.
 
-## Current state (Phase 2E): preview
+## Current state (A2): preview with sound
 
-One page that plays the repository sample package `cas-first-horror/`: stage, play/pause, stop, frame scrubber, scene selector, frame, time, FPS and duration. Captions and audio are not output yet. It opens no other package: uploads need the ZIP and SVG checks first.
+One page that plays the repository sample package `cas-first-horror/`: stage, play/pause, stop, restart, frame scrubber, scene selector, frame, time, FPS, duration and sound status, with the package's audio. Captions are not drawn yet. It opens no other package: uploads need the ZIP and SVG checks first.
 
 ```bash
 pnpm install --frozen-lockfile

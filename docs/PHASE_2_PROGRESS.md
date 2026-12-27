@@ -1,8 +1,8 @@
 # Phase 2 Progress
 
 - Last completed subphase: **2F — Integration & Stabilization**
-- Next: audio track (`AUDIO_ENGINE.md`). Audio preview is planned in A2 and caption drawing in A3.
-- Sample package `cas-first-horror/` loads with no warnings and plays in the Studio preview. Captions and audio are not output yet.
+- Audio track (`AUDIO_ENGINE.md`): A2 audio preview implemented, awaiting approval. Next is A3, caption drawing.
+- Sample package `cas-first-horror/` loads with no warnings and plays in the Studio preview. Audio plays since A2; captions are not drawn yet.
 
 ## Phase 1 status (incomplete)
 At the start of 2A (commit `dfc9e27`) the repository had the specification only. 2A added the part of Phase 1 it depends on.

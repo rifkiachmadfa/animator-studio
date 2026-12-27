@@ -56,8 +56,23 @@ export interface PlaybackController {
   destroy(): void;
 }
 
+/**
+ * Sound that follows the timeline (ADR-004 section 6). While one is given, the clock
+ * must run on the time of the audio device.
+ */
+export interface AudioTransport {
+  /**
+   * Silences what was scheduled, then schedules the timeline from `frame`.
+   * Returns the clock time at which that frame starts to sound.
+   */
+  start(frame: number): number;
+  stop(): void;
+}
+
 export interface ControllerOptions {
   readonly clock: Clock;
+  /** Without it playback is silent. */
+  readonly audio?: AudioTransport | undefined;
   /** Draws a state. Runs before listeners; if it throws, playback pauses and listeners are told. */
   readonly apply?: (state: PlaybackState) => void;
 }
@@ -65,7 +80,7 @@ export interface ControllerOptions {
 /** Keeps rounding in elapsed * fps / 1000 from showing the previous frame at an exact boundary. */
 const EPSILON = 1e-6;
 
-export function createPlaybackController(timeline: Timeline, { clock, apply }: ControllerOptions): PlaybackController {
+export function createPlaybackController(timeline: Timeline, { clock, audio, apply }: ControllerOptions): PlaybackController {
   const { fps, scenes } = timeline;
   const last = scenes[scenes.length - 1];
   if (!last) throw new RangeError('A timeline needs at least one scene');
@@ -105,9 +120,17 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
     handle = undefined;
   };
 
-  const anchor = () => {
-    anchorFrame = frame;
-    anchorTime = clock.now();
+  /** Starts counting time, and sound if there is any, from `from`. */
+  const run = (from: number) => {
+    // The transport can fail and re-enter seek; assigning afterwards keeps this call's anchor.
+    const time = audio ? audio.start(from) : clock.now();
+    anchorFrame = from;
+    anchorTime = time;
+  };
+
+  const halt = () => {
+    cancel();
+    audio?.stop();
   };
 
   const notify = () => {
@@ -126,7 +149,7 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
         stale = false;
       } catch (error) {
         stale = true;
-        cancel();
+        halt();
         status = 'paused';
         notify();
         throw error;
@@ -143,14 +166,17 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
     handle = undefined;
     if (status !== 'playing') return;
     // A late tick skips frames: playback follows real time.
-    const due = anchorFrame + Math.floor(((clock.now() - anchorTime) * fps) / 1000 + EPSILON);
-    if (due >= totalFrames - 1) {
+    // Sound is scheduled slightly ahead: until it starts, the frame does not move back.
+    const due = anchorFrame + Math.max(0, Math.floor(((clock.now() - anchorTime) * fps) / 1000 + EPSILON));
+    // With sound, the last frame lasts its whole duration so that its audio plays out.
+    if (due >= (audio ? totalFrames : totalFrames - 1)) {
+      audio?.stop();
       change('paused', totalFrames - 1);
       return;
     }
     // Scheduled first, so that a listener calling pause() cancels it.
     schedule();
-    change('playing', due);
+    change('playing', Math.min(due, totalFrames - 1));
   };
 
   const alive = () => {
@@ -163,8 +189,7 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
       throw new RuntimeError('FRAME_OUT_OF_RANGE', `Frame ${target} is not an integer in 0..${totalFrames - 1}`);
     }
     if (status === 'playing') {
-      anchorFrame = target;
-      anchorTime = clock.now();
+      run(target);
       change('playing', target);
     } else {
       change('paused', target);
@@ -177,23 +202,21 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
     play() {
       alive();
       if (status === 'playing') return;
-      const restart = frame === totalFrames - 1;
+      const from = frame === totalFrames - 1 ? 0 : frame;
       cancel();
-      anchorFrame = restart ? 0 : frame;
-      anchorTime = clock.now();
+      run(from);
       schedule();
-      change('playing', anchorFrame);
+      change('playing', from);
     },
     pause() {
       alive();
       if (status !== 'playing') return;
-      cancel();
-      anchor();
+      halt();
       change('paused', frame);
     },
     stop() {
       alive();
-      cancel();
+      halt();
       change('stopped', 0);
     },
     seekScene(sceneId: string, sceneFrame = 0) {
@@ -212,7 +235,7 @@ export function createPlaybackController(timeline: Timeline, { clock, apply }: C
     },
     destroy() {
       destroyed = true;
-      cancel();
+      halt();
       listeners.clear();
     },
   });
