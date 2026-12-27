@@ -51,7 +51,7 @@ Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md
 - [ ] Persistent character and asset library (4B implemented per ADR-008; tests and owner review pending)
 - [ ] Art direction and Claude asset continuity (4B extension; proposed in ADR-009 and ADR-010)
 - [ ] Storyboard and scene editor (4C implemented per proposed ADR-011; typecheck and build only, tests and owner review pending)
-- [ ] Timeline and cue inspector
+- [ ] Timeline and cue inspector (4D implemented; typecheck and build only, tests and owner review pending)
 - [ ] Render queue and output management
 
 ## Phase 5 — Optional Distribution & Production Hardening

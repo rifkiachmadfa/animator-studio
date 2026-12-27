@@ -12,6 +12,9 @@ import { Inspector } from './Inspector.js';
 import { LibraryPicker } from './LibraryPicker.js';
 import { fitAudio, totalFrames, updateElement, updateScene } from './model.js';
 import { SceneList } from './SceneList.js';
+import { CueInspector } from './timeline/CueInspector.js';
+import type { ItemRef } from './timeline/model.js';
+import { Timeline } from './timeline/Timeline.js';
 import { useDraft } from './useDraft.js';
 
 /** Says which library content in the package cannot be found on this computer. */
@@ -33,7 +36,9 @@ function useMissingPins(lock: { characters: { libraryId: string; characterKey: s
 }
 
 function Editor({ projectId, record, saved }: { projectId: string; record: PackageRecord; saved(record: PackageRecord): void }) {
-  const { base, draft, composed, change, save, discard, dirty, checked, saving, saveError, error, retry } = useDraft(record.id);
+  const { base, draft, composed, change, save, discard, undo, redo, audioFrames, dirty, checked, saving, saveError, error, retry } = useDraft(record.id);
+  const [cue, setCue] = useState<ItemRef>();
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const [view, setView] = useState<'board' | 'scene'>('board');
   const [sceneId, setSceneId] = useState('');
   const [elementId, setElementId] = useState('');
@@ -42,12 +47,29 @@ function Editor({ projectId, record, saved }: { projectId: string; record: Packa
   const missing = useMissingPins(base?.lock);
   const onSession = useCallback((next: PlayerSession) => { if (next.status === 'ready') setPkg(next.pkg); }, []);
 
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      // Text fields keep their own undo.
+      if (saving || !(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).closest?.('input, textarea, select')) return;
+      const key = e.key.toLowerCase();
+      const action = key === 'y' || (key === 'z' && e.shiftKey) ? redo : key === 'z' ? undo : undefined;
+      if (!action) return;
+      e.preventDefault();
+      action();
+    };
+    addEventListener('keydown', keys);
+    return () => removeEventListener('keydown', keys);
+  }, [undo, redo, saving]);
+
   if (error) return <ErrorNotice message={error} onRetry={retry} />;
   if (!base || !draft || !composed) return <Loading />;
 
   const { stage, fps } = composed.documents.manifest;
   const selected = draft.scenes.find((s) => s.data.id === sceneId)?.data.id ?? draft.scenes[0]!.data.id;
-  const selectScene = (id: string) => { setSceneId(id); setElementId(''); };
+  const selectScene = (id: string) => { setSceneId(id); setElementId(''); setCue(undefined); };
+  const selectElement = (id: string) => { setElementId(id); setCue(undefined); };
+  const selectCue = (ref: ItemRef | undefined) => { setCue(ref); if (ref) setElementId(''); };
+  const assets = composed.documents.assetIndex.assets;
   const open = (id: string) => { selectScene(id); setView('scene'); };
   const total = totalFrames(draft.scenes);
   const lateAudio = draft.audio.filter((a) => a.startFrame + a.durationFrames > total).length;
@@ -62,7 +84,11 @@ function Editor({ projectId, record, saved }: { projectId: string; record: Packa
   );
 
   const canvas = checked.files && (
-    <Canvas files={checked.files} sceneId={selected} selected={elementId} select={setElementId} onSession={onSession}
+    <Canvas files={checked.files} sceneId={selected} selected={elementId} select={selectElement} onSession={onSession}
+      dock={dock} timeline={(frame, seek) => (
+        <Timeline key={selected} draft={draft} sceneId={selected} fps={fps} stageHeight={stage.height} characters={composed.documents.characters}
+          assets={assets} audioFrames={audioFrames} frame={frame} seek={seek} selected={cue} select={selectCue} change={change} undo={undo} redo={redo} />
+      )}
       move={(id, dx, dy) => change((d) => updateScene(d, selected, (s) => updateElement(s, id, (e) => ({ ...e, x: e.x + dx, y: e.y + dy }))))} />
   );
 
@@ -116,15 +142,24 @@ function Editor({ projectId, record, saved }: { projectId: string; record: Packa
           {list('board')}
         </div>
       ) : (
-        <div className="grid min-h-0 flex-1 gap-3 overflow-auto lg:overflow-hidden lg:grid-cols-[13rem_minmax(0,1fr)_19rem]">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
+        <div className="grid min-h-[24rem] flex-1 gap-3 overflow-auto lg:overflow-hidden lg:grid-cols-[13rem_minmax(0,1fr)_19rem]">
           <aside aria-label="Scenes" className="min-h-0 overflow-auto">{list('rail')}</aside>
           <section aria-label="Canvas" className="flex min-h-[24rem] flex-col">{canvas ?? <Loading />}</section>
           <aside aria-label="Properties" className="min-h-0 space-y-4 overflow-auto rounded-md border border-line bg-surface p-3">
-            <LibraryPicker projectId={projectId} sceneId={selected} stage={stage} composed={composed} change={change} select={setElementId} />
+            <LibraryPicker projectId={projectId} sceneId={selected} stage={stage} composed={composed} change={change} select={selectElement} />
             <hr className="border-line" />
-            <Inspector key={`${selected}/${elementId}`} draft={draft} sceneId={selected} selected={elementId} fps={fps}
-              characters={composed.documents.characters} pinLabel={pinLabel} change={change} select={setElementId} />
+            {cue ? (
+              <CueInspector key={`${selected}/${cue.list}/${cue.id}`} draft={draft} sceneId={selected} item={cue} fps={fps}
+                characters={composed.documents.characters} assets={assets} audioFrames={audioFrames} pinLabel={pinLabel}
+                change={change} close={() => setCue(undefined)} />
+            ) : (
+              <Inspector key={`${selected}/${elementId}`} draft={draft} sceneId={selected} selected={elementId} fps={fps}
+                characters={composed.documents.characters} pinLabel={pinLabel} change={change} select={selectElement} />
+            )}
           </aside>
+        </div>
+        <div ref={setDock} className="h-72 min-h-48 shrink-0 resize-y overflow-hidden" />
         </div>
       )}
     </div>

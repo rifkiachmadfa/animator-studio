@@ -7,6 +7,7 @@ import {
   composePackage, serializeDocuments, validateDocuments,
   type Composed, type Issue, type LibraryLock, type PackageDocuments, type StoryboardNote,
 } from '@cas/contracts';
+import { parseWav, samplesPerFrame } from '@cas/audio';
 import type { PackageFiles } from '@cas/scene-runtime';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { post, request, type PackageRecord } from '../production/api.js';
@@ -19,7 +20,9 @@ interface Base {
   /** Asset bytes of the stored package, by package path. */
   bytes: Map<string, Uint8Array>;
 }
-interface Entry { base: Base; initial: Draft; draft: Draft }
+interface Entry { base: Base; initial: Draft; draft: Draft; past: Draft[]; future: Draft[] }
+
+const HISTORY = 100;
 
 const store = new Map<string, Entry>();
 const libraryBytes = new Map<string, Uint8Array>();
@@ -48,7 +51,7 @@ async function load(recordId: string): Promise<Entry> {
     audio: documents.manifest.audio ?? [],
     storyboard, characters: [], assets: [],
   };
-  return { base: { documents, lock, storyboard, bytes }, initial: draft, draft };
+  return { base: { documents, lock, storyboard, bytes }, initial: draft, draft, past: [], future: [] };
 }
 
 export interface Checked {
@@ -83,14 +86,50 @@ export function useDraft(recordId: string) {
     return () => void (stale = true);
   }, [recordId, attempt]);
 
-  const change = useCallback((edit: (draft: Draft) => Draft) => {
+  const commit = useCallback((next: (current: Entry) => Entry | undefined) => {
     const current = store.get(recordId);
-    if (!current) return;
-    const next = { ...current, draft: edit(current.draft) };
-    store.set(recordId, next);
-    setEntry(next);
+    const updated = current && next(current);
+    if (!updated) return;
+    store.set(recordId, updated);
+    setEntry(updated);
     setSaveError('');
   }, [recordId]);
+
+  const change = useCallback((edit: (draft: Draft) => Draft) => commit((current) => {
+    const draft = edit(current.draft);
+    if (draft === current.draft) return undefined;
+    return { ...current, draft, past: [...current.past, current.draft].slice(-HISTORY), future: [] };
+  }), [commit]);
+
+  const undo = useCallback(() => commit((current) => {
+    const draft = current.past.at(-1);
+    return draft && { ...current, draft, past: current.past.slice(0, -1), future: [current.draft, ...current.future] };
+  }), [commit]);
+
+  const redo = useCallback(() => commit((current) => {
+    const [draft, ...future] = current.future;
+    return draft && { ...current, draft, past: [...current.past, current.draft], future };
+  }), [commit]);
+
+  /** Length of a package sound in frames, from the stored bytes. */
+  const audioFrames = useMemo(() => {
+    const known = new Map<string, number | undefined>();
+    return (assetId: string) => {
+      if (!entry) return undefined;
+      if (!known.has(assetId)) {
+        const { documents, bytes } = entry.base;
+        const data = bytes.get(documents.assetIndex.assets.find((a) => a.id === assetId)?.path ?? '');
+        try {
+          known.set(assetId, data && Math.ceil(parseWav(data).length / samplesPerFrame(documents.manifest.fps)));
+        } catch {
+          known.set(assetId, undefined);
+        }
+      }
+      return known.get(assetId);
+    };
+    // The stored bytes never change for one record.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry?.base]);
 
   const composed = useMemo<Composed | undefined>(() => (entry
     ? composePackage({ base: entry.base.documents, lock: entry.base.lock, ...entry.draft })
@@ -160,17 +199,13 @@ export function useDraft(recordId: string) {
     }
   }
 
-  function discard() {
-    const current = store.get(recordId);
-    if (!current) return;
-    const next = { ...current, draft: current.initial };
-    store.set(recordId, next);
-    setEntry(next);
-    setSaveError('');
-  }
+  /** Back to the stored package. Undo brings the discarded draft back. */
+  const discard = () => change(() => store.get(recordId)!.initial);
 
   return {
-    base: entry?.base, draft: entry?.draft, composed, change, save, discard,
+    base: entry?.base, draft: entry?.draft, composed, change, save, discard, audioFrames,
+    undo: entry?.past.length ? undo : undefined,
+    redo: entry?.future.length ? redo : undefined,
     dirty: entry ? isDirty(entry) : false,
     checked: { ...checked, pending },
     saving, saveError, error, retry: () => setAttempt((n) => n + 1),

@@ -58,7 +58,7 @@ Proposed, not started. See [PHASE_4B_EXTENSION_AUDIT.md](PHASE_4B_EXTENSION_AUDI
 
 **Not tested:** no unit, API or browser tests were written or run; no manual run of the app.
 
-**Deferred:** timeline and cue editing (4D); creating a package from nothing; undo/redo; adding or removing depth planes by hand; captions and audio editing; deleting old package versions; drafts that survive a page reload (the browser warns before leaving).
+**Deferred:** creating a package from nothing; adding or removing depth planes by hand; captions and audio editing; deleting old package versions; drafts that survive a page reload (the browser warns before leaving).
 
 ### 4D — Timeline and Cue Inspector
 
@@ -67,6 +67,12 @@ Proposed, not started. See [PHASE_4B_EXTENSION_AUDIT.md](PHASE_4B_EXTENSION_AUDI
 - Character movement/pose/expression, camera, captions, voice-over, music, and SFX workflows reuse existing runtime/audio contracts.
 - Preserve deterministic seeking and audio synchronization.
 - Any new cue contract requires ADR and owner approval.
+
+#### 4D status (2026-12-27)
+
+**Implemented, typecheck and build only** (per owner instruction): frame and time ruler, playhead, zoom, scroll, tracks, add/move/resize/duplicate/delete, cue inspector, scene and episode audio, undo/redo. No new contract. Details and limits: [TIMELINE.md](TIMELINE.md).
+
+**Not done:** unit and browser tests, manual run, screenshots, owner review.
 
 ### 4E — Render Queue and Output Management
 

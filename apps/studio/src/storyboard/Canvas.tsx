@@ -3,7 +3,8 @@
  * package player; the outlines use the runtime's own transforms.
  */
 import { apply, cameraMatrix, elementMatrix, evaluate, type PackageFiles } from '@cas/scene-runtime';
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Stage } from '../preview/Stage.js';
 import { usePlayer, type PlayerSession } from '../preview/usePlayer.js';
 import { Button, ErrorNotice, Loading } from '../ui/index.js';
@@ -16,9 +17,12 @@ interface Props {
   /** Called once when a drag ends, with the movement in the element's own coordinates. */
   move(elementId: string, dx: number, dy: number): void;
   onSession(session: PlayerSession): void;
+  /** Where to draw `timeline`; it shares this player, so there is one playhead. */
+  dock?: HTMLElement | null;
+  timeline?(frame: number, seek: (frame: number) => void): ReactNode;
 }
 
-export function Canvas({ files, sceneId, selected, select, move, onSession }: Props) {
+export function Canvas({ files, sceneId, selected, select, move, onSession, dock, timeline }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const loadFiles = useCallback(() => Promise.resolve(files), [files]);
   const session = usePlayer(host, loadFiles);
@@ -44,7 +48,15 @@ export function Canvas({ files, sceneId, selected, select, move, onSession }: Pr
   const scene = session.status === 'ready' ? session.pkg.scenes.find((s) => s.id === sceneId) : undefined;
   const onScene = state?.sceneId === sceneId;
   const playing = state?.status === 'playing';
-  const frame = onScene ? state!.sceneFrame : 0;
+  // While an edit rebuilds the player, the playhead stays where it was.
+  const frame = onScene ? state!.sceneFrame : at.current.sceneId === sceneId ? at.current.frame : 0;
+  const seek = (target: number) => {
+    at.current = { sceneId, frame: target };
+    if (!player || !scene) return;
+    player.pause();
+    // The preview can be older than the draft while the draft has errors.
+    player.seekScene(sceneId, Math.min(target, scene.durationFrames - 1));
+  };
 
   // Playback covers this scene only.
   useEffect(() => {
@@ -122,6 +134,7 @@ export function Canvas({ files, sceneId, selected, select, move, onSession }: Pr
           onChange={(e) => { player?.pause(); player?.seekScene(sceneId, Number(e.target.value)); }} />
         <span className="tabular-nums text-neutral-400">{frame} / {last}</span>
       </section>
+      {dock && timeline && createPortal(timeline(frame, seek), dock)}
     </div>
   );
 }
