@@ -122,23 +122,35 @@ export function composePackage({ base, lock, scenes, audio, characters: addition
   }
 
   const usedSounds = new Set([...audio, ...scenes.flatMap((s) => s.data.audio)].map((a) => a.assetId));
+  // The same bytes may already exist under a different package asset id. Always rewrite
+  // every cue to the id actually present in the asset index, not the proposed library id.
+  const soundIds = new Map<string, string>();
   for (const { id, file } of sounds) {
-    if (usedSounds.has(id)) addFile(assets, added, id, file);
+    if (usedSounds.has(id)) soundIds.set(id, addFile(assets, added, id, file));
   }
+  const remapSound = (cue: AudioCue): AudioCue => {
+    const assetId = soundIds.get(cue.assetId);
+    return assetId && assetId !== cue.assetId ? { ...cue, assetId } : cue;
+  };
+  const composedAudio = audio.map(remapSound);
+  const composedScenes = scenes.map((scene) => ({
+    ...scene,
+    data: { ...scene.data, audio: scene.data.audio.map(remapSound) },
+  }));
 
   // Only art that a replacement made unused is dropped. Everything else is preserved.
   const stillUsed = new Set([
     ...usedImages,
     ...[...characters.values()].flatMap(characterArt),
-    ...audio.map((a) => a.assetId),
-    ...scenes.flatMap((s) => [...s.data.audio.map((a) => a.assetId), ...s.data.captions.map((c) => c.fontAssetId)]),
+    ...composedAudio.map((a) => a.assetId),
+    ...composedScenes.flatMap((s) => [...s.data.audio.map((a) => a.assetId), ...s.data.captions.map((c) => c.fontAssetId)]),
   ]);
   const removed = assets.filter((a) => replacedArt.has(a.id) && !stillUsed.has(a.id));
   const kept = assets.filter((a) => !removed.includes(a));
 
   const paths = new Map(base.manifest.scenes.map((s) => [s.id, s.path]));
   const taken = new Set(paths.values());
-  const sceneEntries = scenes.map(({ data, transitionIn, transitionOut }) => {
+  const sceneEntries = composedScenes.map(({ data, transitionIn, transitionOut }) => {
     let path = paths.get(data.id);
     if (!path) {
       path = `scenes/${data.id}.json`;
@@ -152,10 +164,10 @@ export function composePackage({ base, lock, scenes, audio, characters: addition
   const characterList = [...entries].map(([id, path]) => ({ id, path }));
   return {
     documents: {
-      manifest: { ...manifest, scenes: sceneEntries, characters: characterList, ...(audio.length > 0 ? { audio: [...audio] } : {}) },
+      manifest: { ...manifest, scenes: sceneEntries, characters: characterList, ...(composedAudio.length > 0 ? { audio: composedAudio } : {}) },
       assetIndex: { ...base.assetIndex, assets: kept },
       renderProfile: base.renderProfile,
-      scenes: scenes.map((s) => s.data),
+      scenes: composedScenes.map((s) => s.data),
       characters: characterList.map((c) => characters.get(c.id)!),
     },
     lock: {
