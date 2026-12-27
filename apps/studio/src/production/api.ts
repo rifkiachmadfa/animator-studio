@@ -16,10 +16,14 @@ export const isActive = (job: Job) => job.status === 'pending' || job.status ===
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/v1${path}`, init).catch(() => null);
+  if (response?.status === 204) return undefined as T;
   const body = await response?.json().catch(() => null) as
-    (T & { error?: { code: string; message: string }; report?: { errors: { file: string; message: string }[] } }) | null | undefined;
+    (T & { error?: { code: string; message: string; details?: { path: string; message: string }[] }; report?: { errors: { file: string; message: string }[] } }) | null | undefined;
   if (!response?.ok || !body) {
-    const issues = body?.report?.errors.slice(0, 5).map((e) => `${e.file}: ${e.message}`) ?? [];
+    const issues = [
+      ...body?.report?.errors.slice(0, 5).map((e) => `${e.file}: ${e.message}`) ?? [],
+      ...body?.error?.details?.slice(0, 5).map((e) => `${e.path}: ${e.message}`) ?? [],
+    ];
     throw new Error([body?.error?.message ?? 'Cannot reach the CAS API. Is it running?', ...issues].join('\n'));
   }
   return body;
@@ -48,3 +52,7 @@ export async function all<T>(path: string): Promise<T[]> {
 }
 
 export const outputUrl = (jobId: string) => `/v1/renders/${jobId}/output`;
+
+export const send = <T>(method: 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown) => request<T>(path, body === undefined
+  ? { method }
+  : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });

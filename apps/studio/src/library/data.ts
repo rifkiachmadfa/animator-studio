@@ -9,13 +9,14 @@ export interface CharacterDef {
     id: string; parentId: string | null; position: { x: number; y: number }; pivot: { x: number; y: number };
     drawOrder: number; variants: Record<string, string>; defaultVariant: string;
   }[];
-  poses?: Record<string, unknown>;
-  expressions?: Record<string, unknown>;
+  poses?: Record<string, Record<string, { x?: number; y?: number; rotation?: number; scaleX?: number; scaleY?: number }>>;
+  expressions?: Record<string, Record<string, string>>;
 }
 
-export interface LibraryAsset extends AssetRecord { url: string; episodes: string[] }
+export interface LibraryAsset extends AssetRecord { url: string; recordId: string; episodes: string[] }
 export interface LibraryCharacter {
   key: string; def: CharacterDef; episodes: string[];
+  recordId: string;
   /** Asset URLs by asset id, from the package the definition was read from. */
   urls: Record<string, string>;
 }
@@ -32,7 +33,7 @@ async function load(projectId: string) {
     for (const record of await all<PackageRecord>(`/episodes/${episode.id}/packages`)) {
       const index = await all<AssetRecord>(`/packages/${record.id}/assets`);
       for (const a of index) {
-        const asset = assets.get(a.sha256) ?? { ...a, url: assetUrl(record.id, a.id), episodes: [] };
+        const asset = assets.get(a.sha256) ?? { ...a, url: assetUrl(record.id, a.id), recordId: record.id, episodes: [] };
         addEpisode(asset.episodes);
         assets.set(a.sha256, asset);
       }
@@ -43,7 +44,7 @@ async function load(projectId: string) {
         // The same id is the same content only if the definition and its art both match.
         const key = JSON.stringify([def, ids.map((id) => hashes.get(id))]);
         const character = characters.get(key)
-          ?? { key, def, episodes: [], urls: Object.fromEntries(ids.map((id) => [id, assetUrl(record.id, id)])) };
+          ?? { key, def, recordId: record.id, episodes: [], urls: Object.fromEntries(ids.map((id) => [id, assetUrl(record.id, id)])) };
         addEpisode(character.episodes);
         characters.set(key, character);
       }

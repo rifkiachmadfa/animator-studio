@@ -25,8 +25,8 @@ export function Root() {
       {route.page === 'dashboard' && <DashboardPage />}
       {route.page === 'projects' && <ProjectsPage projectId={route.projectId} />}
       {route.page === 'production' && <ProductionPage projectId={route.projectId} episodeId={route.episodeId} />}
-      {route.page === 'characters' && <CharactersPage projectId={route.projectId} />}
-      {route.page === 'assets' && <AssetsPage projectId={route.projectId} />}
+      {route.page === 'characters' && <CharactersPage id={route.id} projectId={route.projectId} />}
+      {route.page === 'assets' && <AssetsPage id={route.id} projectId={route.projectId} />}
       {route.page === 'preview' && <App authoring={authoring} />}
     </AppShell>
   );

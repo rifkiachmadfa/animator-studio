@@ -1,37 +1,56 @@
-import { Empty, Panel } from '../ui/index.js';
+/** The shared character library; its detail, creation and package views. */
+import { useState } from 'react';
+import { useList } from '../data/useList.js';
+import { post } from '../production/api.js';
+import { buttonClass, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
+import { CharacterDetail } from './CharacterDetail.js';
+import { CharacterEditor } from './CharacterEditor.js';
 import { CharacterThumbnail } from './CharacterThumbnail.js';
-import { LibraryPage } from './LibraryPage.js';
+import { PackageCharactersPage } from './PackageCharactersPage.js';
+import { matches, urlsOf, type CharacterRecord, type CharacterSummary } from './shared.js';
 
-const names = (record?: Record<string, unknown>) => Object.keys(record ?? {}).join(', ') || 'none';
-
-export function CharactersPage({ projectId }: { projectId: string }) {
+function CharacterList() {
+  const characters = useList<CharacterSummary>('/library/characters');
+  const [search, setSearch] = useState('');
+  const shown = characters.items.filter((c) => matches(search, c.name, c.characterKey, c.description, ...c.tags));
   return (
-    <LibraryPage title="Characters" page="characters" projectId={projectId}>
-      {({ characters }) => (characters.length === 0
-        ? <Empty>No characters yet. Import a package that has characters into an episode.</Empty>
-        : <div className="grid gap-4 lg:grid-cols-2">
-          {characters.map(({ key, def, urls, episodes }) => {
-            const conflict = characters.some((o) => o.key !== key && o.def.id === def.id && o.def.designVersion === def.designVersion);
-            return (
-              <Panel key={key} title={`${def.name} (design version ${def.designVersion})`}>
-                {conflict && <p className="text-sm text-amber-400">Another definition of “{def.id}” uses this design version with different content.</p>}
-                <div className="flex flex-wrap gap-4">
-                  <CharacterThumbnail def={def} urls={urls} />
-                  <dl className="min-w-40 flex-1 space-y-1 text-sm [&_dt]:text-neutral-500">
-                    <dt>Identity</dt><dd>{def.id}, {def.status}</dd>
-                    <dt>Expressions</dt><dd>{names(def.expressions)}</dd>
-                    <dt>Poses</dt><dd>{names(def.poses)}</dd>
-                    <dt>Used in episodes</dt><dd>{episodes.join(', ')}</dd>
-                    {def.usageNotes && <><dt>Notes</dt><dd>{def.usageNotes}</dd></>}
-                  </dl>
-                </div>
-                <ul aria-label="Palette" className="flex flex-wrap gap-1">
-                  {def.palette?.map((color) => <li key={color} title={color} className="size-5 rounded-sm border border-line" style={{ background: color }}><span className="sr-only">{color}</span></li>)}
-                </ul>
-              </Panel>
-            );
-          })}
-        </div>)}
-    </LibraryPage>
+    <Page title="Characters" actions={<div className="flex flex-wrap gap-2">
+      <a href="#characters/from" className={buttonClass}>Add from a package</a>
+      <a href="#characters/new" className={buttonClass}>New character</a>
+    </div>}>
+      <ErrorNotice message={characters.error} onRetry={characters.reload} />
+      {characters.loading && <Loading />}
+      {characters.loaded && characters.items.length === 0 && <Empty>The library is empty. Add a character from an imported package, or create one.</Empty>}
+      {characters.items.length > 0 && <input type="search" aria-label="Search characters" placeholder="Search name, tag or description"
+        value={search} onChange={(e) => setSearch(e.target.value)} className={`${fieldClass} w-full max-w-sm`} />}
+      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
+        {shown.map((c) => (
+          <li key={c.id}>
+            <a href={`#characters/${c.id}`} className="flex h-full flex-col items-center gap-2 rounded-md border border-line bg-surface p-3 hover:border-accent">
+              <CharacterThumbnail def={c.latest.definition} urls={urlsOf(c.latest.assets)} />
+              <span className="font-medium">{c.name}</span>
+              <span className="text-sm text-neutral-500">Version {c.latest.version}{c.tags.length > 0 && `, ${c.tags.join(', ')}`}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </Page>
   );
+}
+
+export function CharactersPage({ id, projectId }: { id: string; projectId: string }) {
+  if (id === 'from') return <PackageCharactersPage projectId={projectId} />;
+  if (id === 'new') {
+    return (
+      <Page title="New character" actions={<a href="#characters" className={`text-sm ${linkClass}`}>Back to library</a>}>
+        <Panel title="Definition and art">
+          <CharacterEditor submitLabel="Create character" onSave={async (input) => {
+            const created = await post<CharacterRecord>('/library/characters', { definition: input.definition, assets: input.assets, note: input.note });
+            location.hash = `#characters/${created.id}`;
+          }} />
+        </Panel>
+      </Page>
+    );
+  }
+  return id ? <CharacterDetail key={id} id={id} /> : <CharacterList />;
 }

@@ -95,3 +95,20 @@ Read-only. Both read the stored `package.zip`.
 |---|---|
 | `GET /v1/packages/:packageRecordId/characters` | `200 { items: CharacterDefinition[] }`, each as in the package (Package 1.0) |
 | `GET /v1/packages/:packageRecordId/assets/:assetId/content` | `200` with the asset bytes and media type; sandboxing `Content-Security-Policy`; `404 NOT_FOUND` for an unknown asset |
+
+## Shared library (4B, ADR-008)
+Lists answer `{ items, nextCursor: null }`. Errors: `422 ASSET_INVALID`, `422 CHARACTER_INVALID` (with `details`), `409 CHARACTER_EXISTS`, `409 CHARACTER_ID_MISMATCH`.
+
+| Method and path | Request |
+|---|---|
+| `GET /v1/library/assets` | |
+| `POST /v1/library/assets?name&extension&license&category&tags` | bytes, `application/octet-stream`, at most 120 MB |
+| `POST /v1/library/assets/import` | `{ packageRecordId, assetId }` |
+| `PATCH /v1/library/assets/:sha256` | `{ name?, license?, category?, tags? }` |
+| `GET /v1/library/assets/:sha256/content` | |
+| `GET`, `POST /v1/library/characters` | `{ definition, assets: { assetId: sha256 }, name?, description?, tags?, note? }` |
+| `POST /v1/library/characters/import` | `{ packageRecordId, characterId }` |
+| `GET`, `PATCH /v1/library/characters/:id` | `{ name?, description?, tags?, references? }` |
+| `POST /v1/library/characters/:id/versions` | `{ definition, assets, note? }` |
+| `PUT /v1/episodes/:id/characters/:characterId` | `{ version }` |
+| `DELETE /v1/episodes/:id/characters/:characterId` | |

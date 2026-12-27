@@ -102,45 +102,7 @@ export function checkSemantics(docs: PackageDocuments, files: ReadonlyMap<string
   unique(manifest.audio ?? [], 'manifest.json', '/audio', audioIds);
   audio(manifest.audio ?? [], total, 'manifest.json');
 
-  characters.forEach((c, i) => checkCharacter(c, manifest.characters[i]!.path));
-
-  function checkCharacter(character: Character, file: string): void {
-    unique(character.parts, file, '/parts');
-    unique(character.anchors, file, '/anchors');
-    const parts = new Map(character.parts.map((p) => [p.id, p]));
-    const drawOrders = new Set<number>();
-    character.parts.forEach((part, i) => {
-      const pointer = `/parts/${i}`;
-      if (drawOrders.has(part.drawOrder)) issues.error('REF_DRAW_ORDER', file, `${pointer}/drawOrder`, 'drawOrder must be unique');
-      drawOrders.add(part.drawOrder);
-      if (part.parentId !== null && !parts.has(part.parentId)) issues.error('REF_PART_MISSING', file, `${pointer}/parentId`, `Unknown part "${part.parentId}"`);
-      if (!Object.hasOwn(part.variants, part.defaultVariant)) issues.error('REF_VARIANT_MISSING', file, `${pointer}/defaultVariant`, 'Unknown variant');
-      for (const [name, id] of Object.entries(part.variants)) asset(id, ['svg'], file, `${pointer}/variants/${name}`);
-      // A chain longer than the part count can only be a cycle.
-      let current = part.parentId;
-      for (let steps = 0; current !== null && parts.has(current); steps++) {
-        if (steps > parts.size) {
-          issues.error('REF_PART_CYCLE', file, `${pointer}/parentId`, 'Part hierarchy has a cycle');
-          break;
-        }
-        current = parts.get(current)!.parentId;
-      }
-    });
-    if (character.parts.filter((p) => p.parentId === null).length !== 1) issues.error('REF_PART_ROOT', file, '/parts', 'Exactly one root part is required');
-    character.anchors.forEach((a, i) => {
-      if (!parts.has(a.partId)) issues.error('REF_PART_MISSING', file, `/anchors/${i}/partId`, `Unknown part "${a.partId}"`);
-    });
-    for (const [group, entries] of [['poses', character.poses], ['expressions', character.expressions]] as const) {
-      for (const [name, record] of Object.entries(entries)) {
-        for (const [partId, value] of Object.entries(record)) {
-          const part = parts.get(partId);
-          const pointer = `/${group}/${name}/${partId}`;
-          if (!part) issues.error('REF_PART_MISSING', file, pointer, `Unknown part "${partId}"`);
-          else if (typeof value === 'string' && !Object.hasOwn(part.variants, value)) issues.error('REF_VARIANT_MISSING', file, pointer, `Unknown variant "${value}"`);
-        }
-      }
-    }
-  }
+  characters.forEach((c, i) => checkCharacter(c, manifest.characters[i]!.path, issues, asset));
 
   scenes.forEach((scene, i) => checkScene(scene, manifest.scenes[i]!.path));
 
@@ -215,4 +177,53 @@ export function checkSemantics(docs: PackageDocuments, files: ReadonlyMap<string
 
   for (const a of assetIndex.assets) if (!usedAssets.has(a.id)) issues.warn('REF_UNUSED_ASSET', assetFile, '', `Asset "${a.id}" is not used`);
   for (const c of characters) if (!usedCharacters.has(c.id)) issues.warn('REF_UNUSED_CHARACTER', 'manifest.json', '/characters', `Character "${c.id}" is not used`);
+}
+
+/** Rig rules of one character. `asset` checks a referenced asset id; the character library uses this too. */
+export function checkCharacter(
+  character: Character, file: string, issues: IssueList,
+  asset: (id: string, types: readonly AssetType[], file: string, pointer: string) => void,
+): void {
+  function unique(items: readonly { id: string }[], file: string, pointer: string): void {
+    const seen = new Set<string>();
+    items.forEach(({ id }, i) => {
+      if (seen.has(id)) issues.error('REF_DUPLICATE_ID', file, `${pointer}/${i}/id`, `Duplicate id "${id}"`);
+      seen.add(id);
+    });
+  }
+  unique(character.parts, file, '/parts');
+  unique(character.anchors, file, '/anchors');
+  const parts = new Map(character.parts.map((p) => [p.id, p]));
+  const drawOrders = new Set<number>();
+  character.parts.forEach((part, i) => {
+    const pointer = `/parts/${i}`;
+    if (drawOrders.has(part.drawOrder)) issues.error('REF_DRAW_ORDER', file, `${pointer}/drawOrder`, 'drawOrder must be unique');
+    drawOrders.add(part.drawOrder);
+    if (part.parentId !== null && !parts.has(part.parentId)) issues.error('REF_PART_MISSING', file, `${pointer}/parentId`, `Unknown part "${part.parentId}"`);
+    if (!Object.hasOwn(part.variants, part.defaultVariant)) issues.error('REF_VARIANT_MISSING', file, `${pointer}/defaultVariant`, 'Unknown variant');
+    for (const [name, id] of Object.entries(part.variants)) asset(id, ['svg'], file, `${pointer}/variants/${name}`);
+    // A chain longer than the part count can only be a cycle.
+    let current = part.parentId;
+    for (let steps = 0; current !== null && parts.has(current); steps++) {
+      if (steps > parts.size) {
+        issues.error('REF_PART_CYCLE', file, `${pointer}/parentId`, 'Part hierarchy has a cycle');
+        break;
+      }
+      current = parts.get(current)!.parentId;
+    }
+  });
+  if (character.parts.filter((p) => p.parentId === null).length !== 1) issues.error('REF_PART_ROOT', file, '/parts', 'Exactly one root part is required');
+  character.anchors.forEach((a, i) => {
+    if (!parts.has(a.partId)) issues.error('REF_PART_MISSING', file, `/anchors/${i}/partId`, `Unknown part "${a.partId}"`);
+  });
+  for (const [group, entries] of [['poses', character.poses], ['expressions', character.expressions]] as const) {
+    for (const [name, record] of Object.entries(entries)) {
+      for (const [partId, value] of Object.entries(record)) {
+        const part = parts.get(partId);
+        const pointer = `/${group}/${name}/${partId}`;
+        if (!part) issues.error('REF_PART_MISSING', file, pointer, `Unknown part "${partId}"`);
+        else if (typeof value === 'string' && !Object.hasOwn(part.variants, value)) issues.error('REF_VARIANT_MISSING', file, pointer, `Unknown variant "${value}"`);
+      }
+    }
+  }
 }

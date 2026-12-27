@@ -1,20 +1,22 @@
 # ADR-008: Character and asset libraries
 
-Status: **Proposed**, awaiting owner approval.
+Status: **Accepted** by the owner (2026-12-27).
 
 ## Context
-Package 1.0 gives characters an `id`, `name`, `designVersion` and `status`, and indexes assets with a SHA-256. Packages are stored unchanged per episode. There is no storage for tags or for reusable canonical assets.
+Package 1.0 gives characters an `id`, `name`, `designVersion` and `status`, and indexes assets with a SHA-256. Packages are stored unchanged per episode.
 
-## Part 1: read-only views (implemented with 4B, can be reverted on rejection)
-Two `GET` routes read characters and asset bytes from a stored package (see API_CONTRACT.md). No database, package or render change. The Studio derives a project's library from its packages: assets are grouped by SHA-256, characters by `id` and content. Everything shown is episode-local.
+## Decision
+- One library shared by all projects, in the existing SQLite database (migration 5) and data directory (`library/<sha256>.<ext>`).
+- Assets are content addressed. Their bytes never change; name, category, tags and license can.
+- A character's identity is its definition `id`, unique in the library. Name, description, tags and visual references belong to the identity.
+- Versions (definition plus asset hashes) are only inserted. The library version number is separate from the definition's `designVersion`.
+- An episode pins one version and moves only when asked.
+- Uploads get the package checks: SVG rules, media signatures, WAV rules and the rig rules of `@cas/contracts`.
+- Read-only routes expose characters and assets of stored packages, so they can be added to the library.
 
-## Part 2: managed library (not implemented)
-- New migration: `library_assets` (project, SHA-256, name, type, license), `library_characters` (project, character id, design version, definition), `library_tags`.
-- "Add to library" copies from an imported package. A canonical version is immutable; a change needs a higher `designVersion`.
-- An episode refers to a canonical entry by matching SHA-256 and `(id, designVersion)`. Nothing is copied into or changed in a package, so Package 1.0 is unaffected.
-- Uploading loose files is left out: assets enter only through validated package import.
-
-## Decisions needed
-1. Accept Part 1's routes.
-2. Accept Part 2's storage and reference model.
-3. Is the library per project (proposed) or shared by all projects?
+## Consequences
+- Package 1.0, the renderer and the Audio Engine are unchanged.
+- **A pinned version is a record only.** A render draws the character embedded in its package. Composing packages from the library needs its own decision.
+- Two unrelated characters cannot share an `id`.
+- Nothing can be deleted from the library yet.
+- A data directory migrated to schema 5 cannot be opened by an older CAS. Back it up first.

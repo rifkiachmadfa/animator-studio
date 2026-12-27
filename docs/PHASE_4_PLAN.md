@@ -1,6 +1,6 @@
 # Phase 4 Plan — Studio Production UI
 
-Status (2026-12-27): **4B: read-only libraries implemented, untested, awaiting owner review; the managed library is proposed in [ADR-008](DECISIONS/ADR-008-asset-library.md) and not built. 4A: implemented. Typecheck and build only; unit tests, browser tests and the manual smoke test have not been run. No Phase 4 work has been accepted yet.**
+Status (2026-12-27): **4B: shared library implemented per [ADR-008](DECISIONS/ADR-008-asset-library.md); no tests written or run; awaiting owner review. 4A: implemented. Typecheck and build only; unit tests, browser tests and the manual smoke test have not been run. No Phase 4 work has been accepted yet.**
 
 ## Goal
 

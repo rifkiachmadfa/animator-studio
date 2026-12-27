@@ -107,6 +107,49 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE render_jobs ADD COLUMN warnings TEXT NOT NULL DEFAULT '[]';
     `,
   },
+  {
+    version: 5,
+    name: 'character_and_asset_library',
+    sql: `
+      CREATE TABLE library_assets (
+        sha256      TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        type        TEXT NOT NULL CHECK (type IN ('svg', 'image', 'audio', 'font')),
+        extension   TEXT NOT NULL,
+        bytes       INTEGER NOT NULL,
+        license     TEXT,
+        category    TEXT NOT NULL,
+        tags        TEXT NOT NULL,
+        created_at  TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE library_characters (
+        id            TEXT PRIMARY KEY,
+        character_key TEXT NOT NULL UNIQUE,
+        name          TEXT NOT NULL,
+        description   TEXT NOT NULL,
+        tags          TEXT NOT NULL,
+        reference_ids TEXT NOT NULL,
+        created_at    TEXT NOT NULL,
+        updated_at    TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE library_character_versions (
+        character_id TEXT NOT NULL REFERENCES library_characters(id),
+        version      INTEGER NOT NULL,
+        definition   TEXT NOT NULL,
+        assets       TEXT NOT NULL,
+        note         TEXT NOT NULL,
+        created_at   TEXT NOT NULL,
+        PRIMARY KEY (character_id, version)
+      ) STRICT;
+      CREATE TABLE episode_characters (
+        episode_id   TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+        character_id TEXT NOT NULL,
+        version      INTEGER NOT NULL,
+        PRIMARY KEY (episode_id, character_id),
+        FOREIGN KEY (character_id, version) REFERENCES library_character_versions(character_id, version)
+      ) STRICT;
+    `,
+  },
 ];
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');

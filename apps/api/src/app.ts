@@ -7,6 +7,8 @@ import type { DataLayout } from './paths.js';
 import { registerPackages } from './routes/packages.js';
 import { createRenderQueue } from './render/jobs.js';
 import { registerProjects } from './routes/projects.js';
+import { registerCanonicalLibrary } from './routes/canonical.js';
+import { createCanonicalLibrary } from './canonical.js';
 import { registerRenders } from './routes/renders.js';
 import { registerHealth } from './routes/health.js';
 import { assertLocal, registerLocalOnly } from './security.js';
@@ -57,6 +59,7 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
     registerRenders(app, createRenderQueue(db, layout));
     registerProjects(app, library);
     registerPackages(app, library);
+    registerCanonicalLibrary(app, createCanonicalLibrary(db, layout, library));
   }
   return app;
 }

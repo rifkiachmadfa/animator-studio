@@ -1,49 +1,111 @@
-import { useState } from 'react';
-import { Empty, fieldClass } from '../ui/index.js';
-import type { LibraryAsset } from './data.js';
-import { LibraryPage } from './LibraryPage.js';
+/** The shared asset library: upload, preview, describe, search. */
+import { useState, type FormEvent } from 'react';
+import { useList } from '../data/useList.js';
+import { request, send } from '../production/api.js';
+import { Button, buttonClass, Empty, ErrorNotice, fieldClass, Loading, Page, Panel } from '../ui/index.js';
+import { PackageAssetsPage } from './PackageAssetsPage.js';
+import { contentUrl, matches, splitTags, type SharedAsset } from './shared.js';
 
-const TYPES = ['svg', 'image', 'audio', 'font'] as const;
+const CATEGORIES = ['character', 'background', 'prop', 'effect', 'audio', 'other'];
+const options = (values: string[]) => values.map((v) => <option key={v} value={v}>{v}</option>);
 
-function AssetList({ assets }: { assets: LibraryAsset[] }) {
-  const [search, setSearch] = useState('');
-  const [type, setType] = useState('');
-  const text = search.trim().toLowerCase();
-  const shown = assets.filter((a) => (!type || a.type === type) && `${a.id} ${a.path}`.toLowerCase().includes(text));
+function Upload({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  if (assets.length === 0) return <Empty>No assets yet. Import a package into an episode.</Empty>;
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const element = event.currentTarget;
+    const form = new FormData(element);
+    setBusy(true);
+    const failures: string[] = [];
+    for (const file of form.getAll('files') as File[]) {
+      const dot = file.name.lastIndexOf('.');
+      const query = new URLSearchParams({
+        name: file.name.slice(0, dot), extension: file.name.slice(dot + 1).toLowerCase(), category: String(form.get('category')),
+        license: String(form.get('license')).trim(), tags: String(form.get('tags')),
+      });
+      await request(`/library/assets?${query}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
+        .catch((e: Error) => failures.push(`${file.name}: ${e.message}`));
+    }
+    setBusy(false);
+    setError(failures.join('\n'));
+    if (failures.length === 0) element.reset();
+    onDone();
+  }
+
   return (
-    <>
-      <div className="flex flex-wrap items-center gap-2">
-        <input type="search" aria-label="Search assets" placeholder="Search by name or path" value={search}
-          onChange={(e) => setSearch(e.target.value)} className={fieldClass} />
-        <select aria-label="Asset type" value={type} onChange={(e) => setType(e.target.value)} className={fieldClass}>
-          <option value="">All types</option>
-          {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <p className="text-sm text-neutral-400">{shown.length} of {assets.length}. All are episode-local.</p>
-      </div>
-      {shown.length === 0 && <Empty>No asset matches.</Empty>}
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((a) => (
-          <li key={a.sha256} className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm">
-            {(a.type === 'svg' || a.type === 'image') && <img src={a.url} alt="" loading="lazy" className="h-28 w-full rounded bg-neutral-700 object-contain" />}
-            {a.type === 'audio' && <audio controls preload="none" src={a.url} aria-label={a.id} className="w-full" />}
-            <p className="truncate font-medium" title={a.path}>{a.id}</p>
-            <p className="text-neutral-500">{a.type}, {(a.bytes / 1024).toFixed(1)} KB</p>
-            <p className={a.license ? 'text-neutral-400' : 'text-amber-400'}>{a.license ?? 'No license recorded'}</p>
-            <p className="text-neutral-500">Used in: {a.episodes.join(', ')}</p>
-          </li>
-        ))}
-      </ul>
-    </>
+    <Panel title="Upload assets">
+      <form className="flex flex-wrap items-center gap-2 text-sm" onSubmit={(e) => void submit(e)}>
+        <input type="file" name="files" multiple required accept=".svg,.png,.webp,.wav,.woff2" aria-label="Files" />
+        <select name="category" aria-label="Category" className={fieldClass}>{options(CATEGORIES)}</select>
+        <input name="license" required aria-label="Source and license" placeholder="Source and license" className={fieldClass} />
+        <input name="tags" aria-label="Tags" placeholder="Tags, comma separated" className={fieldClass} />
+        <Button type="submit" primary disabled={busy}>Upload</Button>
+      </form>
+      <ErrorNotice message={error} />
+    </Panel>
   );
 }
 
-export function AssetsPage({ projectId }: { projectId: string }) {
+function Card({ asset, onSaved }: { asset: SharedAsset; onSaved: () => void }) {
+  const [error, setError] = useState('');
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setError('');
+    send('PATCH', `/library/assets/${asset.sha256}`, {
+      name: String(form.get('name')), category: String(form.get('category')),
+      license: String(form.get('license')).trim() || null, tags: splitTags(String(form.get('tags'))),
+    }).then(onSaved, (e: Error) => setError(e.message));
+  }
   return (
-    <LibraryPage title="Assets" page="assets" projectId={projectId}>
-      {({ assets }) => <AssetList key={projectId} assets={assets} />}
-    </LibraryPage>
+    <li className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm">
+      {(asset.type === 'svg' || asset.type === 'image') && <img src={contentUrl(asset.sha256)} alt="" loading="lazy" className="h-28 w-full rounded bg-neutral-700 object-contain" />}
+      {asset.type === 'audio' && <audio controls preload="none" src={contentUrl(asset.sha256)} aria-label={asset.name} className="w-full" />}
+      <p className="font-medium">{asset.name}.{asset.extension}</p>
+      <p className="text-neutral-500">{[asset.category || 'uncategorised', `${(asset.bytes / 1024).toFixed(1)} KB`, ...asset.tags].join(', ')}</p>
+      <p className={asset.license ? 'text-neutral-400' : 'text-amber-400'}>{asset.license ?? 'No license recorded'}</p>
+      <a href={contentUrl(asset.sha256)} download={`${asset.name}.${asset.extension}`} className={buttonClass}>Download</a>
+      <details>
+        <summary className="cursor-pointer">Edit details</summary>
+        <form className="space-y-2 pt-2" onSubmit={save}>
+          <input name="name" aria-label="Name" defaultValue={asset.name} required className={`${fieldClass} w-full`} />
+          <select name="category" aria-label="Category" defaultValue={asset.category} className={`${fieldClass} w-full`}><option value="">uncategorised</option>{options(CATEGORIES)}</select>
+          <input name="license" aria-label="Source and license" defaultValue={asset.license ?? ''} placeholder="Source and license" className={`${fieldClass} w-full`} />
+          <input name="tags" aria-label="Tags" defaultValue={asset.tags.join(', ')} placeholder="Tags" className={`${fieldClass} w-full`} />
+          <Button type="submit">Save details</Button>
+        </form>
+        <ErrorNotice message={error} />
+      </details>
+    </li>
   );
+}
+
+function AssetLibrary() {
+  const assets = useList<SharedAsset>('/library/assets');
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [type, setType] = useState('');
+  const shown = assets.items.filter((a) => (!category || a.category === category) && (!type || a.type === type) && matches(search, a.name, ...a.tags));
+  return (
+    <Page title="Assets" actions={<a href="#assets/from" className={buttonClass}>Add from a package</a>}>
+      <Upload onDone={assets.reload} />
+      <ErrorNotice message={assets.error} onRetry={assets.reload} />
+      {assets.loading && <Loading />}
+      {assets.loaded && assets.items.length === 0 && <Empty>The library is empty. Upload files, or add them from an imported package.</Empty>}
+      <div className="flex flex-wrap gap-2">
+        <input type="search" aria-label="Search assets" placeholder="Search name or tag" value={search} onChange={(e) => setSearch(e.target.value)} className={fieldClass} />
+        <select aria-label="Filter by category" value={category} onChange={(e) => setCategory(e.target.value)} className={fieldClass}><option value="">All categories</option>{options(CATEGORIES)}</select>
+        <select aria-label="Filter by type" value={type} onChange={(e) => setType(e.target.value)} className={fieldClass}><option value="">All types</option>{options(['svg', 'image', 'audio', 'font'])}</select>
+      </div>
+      <ul className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {shown.map((a) => <Card key={a.sha256} asset={a} onSaved={assets.reload} />)}
+      </ul>
+    </Page>
+  );
+}
+
+export function AssetsPage({ id, projectId }: { id: string; projectId: string }) {
+  return id === 'from' ? <PackageAssetsPage projectId={projectId} /> : <AssetLibrary />;
 }

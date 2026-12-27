@@ -1,15 +1,17 @@
 /** Screens are chosen by the URL hash, so they survive a reload and need no router. */
 export type Route =
   | { page: 'dashboard' | 'preview' }
-  | { page: 'projects' | 'characters' | 'assets'; projectId: string }
+  | { page: 'projects'; projectId: string }
+  /** `id` is a library character, 'new' or 'from'; `projectId` belongs to 'from'. */
+  | { page: 'characters' | 'assets'; id: string; projectId: string }
   | { page: 'production'; projectId: string; episodeId: string };
 
 export function parseRoute(hash: string): Route {
   const [page = '', projectId = '', episodeId = ''] = hash.replace(/^#\/?/, '').split('/');
   switch (page) {
-    case 'projects':
+    case 'projects': return { page, projectId };
     case 'characters':
-    case 'assets': return { page, projectId };
+    case 'assets': return { page, id: projectId, projectId: episodeId };
     case 'production': return { page, projectId, episodeId };
     case 'preview': return { page };
     default: return { page: 'dashboard' };
