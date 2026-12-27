@@ -20,6 +20,7 @@ export interface RevisionInput {
   storyboard: Record<string, StoryboardNote>;
   characters: { libraryId: string; version: number }[];
   assets: { id: string; key: string; version: number }[];
+  sounds?: { id: string; sha256: string }[];
 }
 
 const STORYBOARD = 'reports/storyboard.json';
@@ -115,7 +116,15 @@ export function createRevisions(db: Db, library: Library, shared: CanonicalLibra
         assets.push({ id, key, version, file });
       }
 
-      const composed = composePackage({ base: base.documents, lock: base.lock, scenes: input.scenes, audio: input.audio, characters, assets });
+      const sounds: { id: string; file: LibraryFile }[] = [];
+      for (const { id, sha256 } of input.sounds ?? []) {
+        const { file, data } = await libraryFile(sha256, `Sound "${id}"`);
+        if (file.type !== 'audio') throw new ApiError(422, 'ASSET_INVALID', `"${id}" is not an audio file`);
+        bytes.set(sha256, data);
+        sounds.push({ id, file });
+      }
+
+      const composed = composePackage({ base: base.documents, lock: base.lock, scenes: input.scenes, audio: input.audio, characters, assets, sounds });
       const { documents } = composed;
       documents.manifest.packageVersion = library.latestRevision(record.episodeId, record.packageId).packageVersion + 1;
 

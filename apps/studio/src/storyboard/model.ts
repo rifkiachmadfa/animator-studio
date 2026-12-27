@@ -1,6 +1,7 @@
 /** Pure edits of a storyboard draft. Every function returns new data. */
 import type {
   AssetAddition, AudioCue, Character, CharacterAddition, PackageDocuments, Scene, SceneDraft, StoryboardNote,
+  SoundAddition,
 } from '@cas/contracts';
 
 export interface Draft {
@@ -9,6 +10,7 @@ export interface Draft {
   storyboard: Record<string, StoryboardNote>;
   characters: CharacterAddition[];
   assets: AssetAddition[];
+  sounds: SoundAddition[];
 }
 export type Plane = Scene['planes'][number];
 export type Element = Plane['elements'][number];
@@ -210,4 +212,34 @@ export function sameAsLibrary(
     parts: c.parts.map((p) => ({ ...p, variants: Object.fromEntries(Object.entries(p.variants).map(([name, id]) => [name, hash(id) ?? id])) })),
   });
   return byContent(inPackage, (id) => packageHashes.get(id)) === byContent(definition, (id) => libraryHashes[id]);
+}
+
+/**
+ * Puts a recording on a scene as its voice-over (ADR-013). An earlier voice-over of that
+ * scene is replaced. A scene that is too short gets longer; it is never shortened.
+ * Looping sounds that lasted to the end of the scene or episode keep doing so.
+ */
+export function setVoiceOver(draft: Draft, sceneId: string, sound: SoundAddition, frames: number, startFrame: number): Draft {
+  const scene = draft.scenes.find((s) => s.data.id === sceneId)?.data;
+  if (!scene) return draft;
+  const before = scene.durationFrames;
+  const durationFrames = Math.max(before, startFrame + frames);
+  const total = totalFrames(draft.scenes);
+  const stretch = (cue: AudioCue, end: number, by: number): AudioCue =>
+    (cue.loop && cue.startFrame + cue.durationFrames === end ? { ...cue, durationFrames: cue.durationFrames + by } : cue);
+
+  const used = new Set([...draft.audio, ...draft.scenes.flatMap((s) => s.data.audio)].map((a) => a.id));
+  const cue: AudioCue = {
+    id: uniqueId(`vo-${sceneId}`, used), assetId: sound.id, bus: 'narration', startFrame, durationFrames: frames,
+  };
+  const next = updateScene(draft, sceneId, (s) => ({
+    ...s,
+    durationFrames,
+    audio: [...s.audio.filter((a) => a.bus !== 'narration').map((a) => stretch(a, before, durationFrames - before)), cue],
+  }));
+  return {
+    ...next,
+    audio: next.audio.map((a) => stretch(a, total, durationFrames - before)),
+    sounds: [...next.sounds.filter((s) => s.id !== sound.id), sound],
+  };
 }

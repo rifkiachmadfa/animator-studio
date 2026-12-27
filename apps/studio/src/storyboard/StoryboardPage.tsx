@@ -10,6 +10,7 @@ import { Button, Empty, ErrorNotice, fieldClass, linkClass, Loading } from '../u
 import { Canvas } from './Canvas.js';
 import { Inspector } from './Inspector.js';
 import { LibraryPicker } from './LibraryPicker.js';
+import { VoiceOverUpload } from './VoiceOverUpload.js';
 import { fitAudio, totalFrames, updateElement, updateScene } from './model.js';
 import { SceneList } from './SceneList.js';
 import { CueInspector } from './timeline/CueInspector.js';
@@ -148,6 +149,8 @@ function Editor({ projectId, record, saved }: { projectId: string; record: Packa
           <section aria-label="Canvas" className="flex min-h-[24rem] flex-col">{canvas ?? <Loading />}</section>
           <aside aria-label="Properties" className="min-h-0 space-y-4 overflow-auto rounded-md border border-line bg-surface p-3">
             <LibraryPicker projectId={projectId} sceneId={selected} stage={stage} composed={composed} change={change} select={selectElement} />
+            <hr className="border-line" />
+            <VoiceOverUpload key={selected} sceneId={selected} fps={fps} assets={assets} change={change} />
             <hr className="border-line" />
             {cue ? (
               <CueInspector key={`${selected}/${cue.list}/${cue.id}`} draft={draft} sceneId={selected} item={cue} fps={fps}

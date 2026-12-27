@@ -27,6 +27,9 @@ export interface CharacterAddition {
 }
 export interface AssetAddition { id: string; key: string; version: number; file: LibraryFile }
 
+/** An uploaded recording from the shared library (ADR-013). */
+export interface SoundAddition { id: string; file: LibraryFile }
+
 export interface ComposeInput {
   base: PackageDocuments;
   lock: LibraryLock;
@@ -35,6 +38,7 @@ export interface ComposeInput {
   audio: readonly AudioCue[];
   characters: readonly CharacterAddition[];
   assets: readonly AssetAddition[];
+  sounds?: readonly SoundAddition[];
 }
 
 export interface Composed {
@@ -79,7 +83,7 @@ function addFile(assets: Asset[], added: Asset[], wanted: string, file: LibraryF
 
 const characterArt = (c: Character) => c.parts.flatMap((p) => Object.values(p.variants));
 
-export function composePackage({ base, lock, scenes, audio, characters: additions, assets: assetAdditions }: ComposeInput): Composed {
+export function composePackage({ base, lock, scenes, audio, characters: additions, assets: assetAdditions, sounds = [] }: ComposeInput): Composed {
   const assets: Asset[] = [...base.assetIndex.assets];
   const added: Asset[] = [];
   const characters = new Map(base.characters.map((c) => [c.id, c]));
@@ -115,6 +119,11 @@ export function composePackage({ base, lock, scenes, audio, characters: addition
     if (!usedImages.has(id)) continue;
     const stored = addFile(assets, added, id, file);
     lockedAssets.set(stored, { assetId: stored, key, version, sha256: file.sha256 });
+  }
+
+  const usedSounds = new Set([...audio, ...scenes.flatMap((s) => s.data.audio)].map((a) => a.assetId));
+  for (const { id, file } of sounds) {
+    if (usedSounds.has(id)) addFile(assets, added, id, file);
   }
 
   // Only art that a replacement made unused is dropped. Everything else is preserved.

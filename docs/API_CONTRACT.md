@@ -136,7 +136,7 @@ Errors: `422 ART_INVALID`, `409 ART_VERSION_CONFLICT`, `409 ASSET_EXISTS`, `422 
 | Method and path | Request | Success |
 |---|---|---|
 | `GET /v1/packages/:id/documents` | | `200 { documents: { manifest, assetIndex, renderProfile, scenes, characters }, storyboard, lock }` |
-| `POST /v1/packages/:id/revisions` | `{ scenes: { data, transitionIn?, transitionOut? }[], audio, storyboard: { sceneId: { title, description } }, characters: { libraryId, version }[], assets: { id, key, version }[] }`, at most 16 MB | `201 PackageRecord` |
+| `POST /v1/packages/:id/revisions` | `{ scenes: { data, transitionIn?, transitionOut? }[], audio, storyboard: { sceneId: { title, description } }, characters: { libraryId, version }[], assets: { id, key, version }[], sounds?: { id, sha256 }[] }`, at most 16 MB | `201 PackageRecord` |
 | `GET /v1/art/check?projectId&version` plus `characterId` or `assetKey` | | `200 { checks, guidance, references }` |
 
 Errors: `409 REVISION_CONFLICT`, `409 PACKAGE_VERSION_CONFLICT`, `422 SCENE_INVALID`, `422 CHARACTER_NOT_APPROVED`, `422 ASSET_UNAVAILABLE`, `422 PACKAGE_INVALID`.

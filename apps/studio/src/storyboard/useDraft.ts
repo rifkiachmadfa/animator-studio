@@ -26,6 +26,8 @@ const HISTORY = 100;
 
 const store = new Map<string, Entry>();
 const libraryBytes = new Map<string, Uint8Array>();
+/** Lets an uploaded sound be measured and previewed without fetching it again. */
+export const rememberLibraryBytes = (sha256: string, data: Uint8Array) => void libraryBytes.set(sha256, data);
 const isDirty = (e: Entry) => e.draft !== e.initial && JSON.stringify(e.draft) !== JSON.stringify(e.initial);
 
 addEventListener('beforeunload', (event) => {
@@ -49,7 +51,7 @@ async function load(recordId: string): Promise<Entry> {
       data: documents.scenes[i]!, ...(transitionIn ? { transitionIn } : {}), ...(transitionOut ? { transitionOut } : {}),
     })),
     audio: documents.manifest.audio ?? [],
-    storyboard, characters: [], assets: [],
+    storyboard, characters: [], assets: [], sounds: [],
   };
   return { base: { documents, lock, storyboard, bytes }, initial: draft, draft, past: [], future: [] };
 }
@@ -118,9 +120,11 @@ export function useDraft(recordId: string) {
       if (!entry) return undefined;
       if (!known.has(assetId)) {
         const { documents, bytes } = entry.base;
-        const data = bytes.get(documents.assetIndex.assets.find((a) => a.id === assetId)?.path ?? '');
+        const added = entry.draft.sounds.find((s) => s.id === assetId);
+        const data = bytes.get(documents.assetIndex.assets.find((a) => a.id === assetId)?.path ?? '')
+          ?? (added && libraryBytes.get(added.file.sha256));
         try {
-          known.set(assetId, data && Math.ceil(parseWav(data).length / samplesPerFrame(documents.manifest.fps)));
+          if (data) known.set(assetId, Math.ceil(parseWav(data).length / samplesPerFrame(documents.manifest.fps)));
         } catch {
           known.set(assetId, undefined);
         }
@@ -129,7 +133,7 @@ export function useDraft(recordId: string) {
     };
     // The stored bytes never change for one record.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entry?.base]);
+  }, [entry?.base, entry?.draft.sounds]);
 
   const composed = useMemo<Composed | undefined>(() => (entry
     ? composePackage({ base: entry.base.documents, lock: entry.base.lock, ...entry.draft })
@@ -176,7 +180,8 @@ export function useDraft(recordId: string) {
   async function save(): Promise<PackageRecord | undefined> {
     const current = store.get(recordId);
     if (!current) return undefined;
-    const { scenes, audio, storyboard, characters, assets } = current.draft;
+    const { scenes, audio, storyboard, characters, assets, sounds } = current.draft;
+    const usedSounds = new Set([...audio, ...scenes.flatMap((s) => s.data.audio)].map((a) => a.assetId));
     const elements = scenes.flatMap((s) => elementsOf(s.data));
     const usedCharacters = new Set(elements.flatMap((e) => (e.type === 'character' ? [e.characterId] : [])));
     const usedImages = new Set(elements.flatMap((e) => (e.type === 'image' ? [e.assetId] : [])));
@@ -187,6 +192,7 @@ export function useDraft(recordId: string) {
         scenes, audio, storyboard,
         characters: characters.filter((c) => usedCharacters.has(c.definition.id)).map(({ libraryId, version }) => ({ libraryId, version })),
         assets: assets.filter((a) => usedImages.has(a.id)).map(({ id, key, version }) => ({ id, key, version })),
+        sounds: sounds.filter((s) => usedSounds.has(s.id)).map(({ id, file }) => ({ id, sha256: file.sha256 })),
       });
       // The editor is inert while saving, so the draft cannot have changed.
       store.delete(recordId);

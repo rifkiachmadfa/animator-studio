@@ -19,7 +19,8 @@ const body = object({
   },
   characters: list(object({ libraryId: { type: 'string', maxLength: 64 }, version }), 100),
   assets: list(object({ id, key: id, version }), 500),
-});
+  sounds: list(object({ id, sha256: { type: 'string', pattern: '^[0-9a-f]{64}$' } }), 500),
+}, ['scenes', 'audio', 'storyboard', 'characters', 'assets']);
 
 export function registerStoryboard(app: FastifyInstance, revisions: Revisions): void {
   app.get<{ Params: { id: string } }>('/v1/packages/:id/documents', { schema: { params: idParams } },
