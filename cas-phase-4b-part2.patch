@@ -1,0 +1,1502 @@
+From b9fbfc2289d442f683fb1ffec5080488c7bd83e1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 11:41:50 +0000
+Subject: [PATCH] feat: Phase 4B shared character and asset library (ADR-008)
+
+---
+ apps/api/src/app.ts                           |   3 +
+ apps/api/src/canonical.ts                     | 210 ++++++++++++++++++
+ apps/api/src/db/migrations.ts                 |  43 ++++
+ apps/api/src/routes/canonical.ts              |  83 +++++++
+ apps/studio/src/Root.tsx                      |   4 +-
+ apps/studio/src/library/AddToLibrary.tsx      |  18 ++
+ apps/studio/src/library/AssetsPage.tsx        | 138 ++++++++----
+ apps/studio/src/library/CharacterDetail.tsx   | 153 +++++++++++++
+ apps/studio/src/library/CharacterEditor.tsx   |  81 +++++++
+ .../studio/src/library/CharacterThumbnail.tsx |  33 +--
+ apps/studio/src/library/CharactersPage.tsx    |  83 ++++---
+ apps/studio/src/library/LibraryPage.tsx       |   9 +-
+ apps/studio/src/library/PackageAssetsPage.tsx |  51 +++++
+ .../src/library/PackageCharactersPage.tsx     |  39 ++++
+ apps/studio/src/library/data.ts               |  11 +-
+ apps/studio/src/library/shared.ts             |  19 ++
+ apps/studio/src/production/api.ts             |  12 +-
+ apps/studio/src/shell/routes.ts               |   8 +-
+ docs/API_CONTRACT.md                          |  17 ++
+ docs/DECISIONS/ADR-008-asset-library.md       |  30 +--
+ docs/PHASE_4_PLAN.md                          |   2 +-
+ docs/ROADMAP.md                               |   2 +-
+ packages/contracts/src/index.ts               |   1 +
+ packages/contracts/src/library.ts             |  28 +++
+ packages/contracts/src/semantics.ts           |  89 ++++----
+ 25 files changed, 1013 insertions(+), 154 deletions(-)
+ create mode 100644 apps/api/src/canonical.ts
+ create mode 100644 apps/api/src/routes/canonical.ts
+ create mode 100644 apps/studio/src/library/AddToLibrary.tsx
+ create mode 100644 apps/studio/src/library/CharacterDetail.tsx
+ create mode 100644 apps/studio/src/library/CharacterEditor.tsx
+ create mode 100644 apps/studio/src/library/PackageAssetsPage.tsx
+ create mode 100644 apps/studio/src/library/PackageCharactersPage.tsx
+ create mode 100644 apps/studio/src/library/shared.ts
+ create mode 100644 packages/contracts/src/library.ts
+
+diff --git a/apps/api/src/app.ts b/apps/api/src/app.ts
+index ef0e654..c43965f 100644
+--- a/apps/api/src/app.ts
++++ b/apps/api/src/app.ts
+@@ -7,6 +7,8 @@ import type { DataLayout } from './paths.js';
+ import { registerPackages } from './routes/packages.js';
+ import { createRenderQueue } from './render/jobs.js';
+ import { registerProjects } from './routes/projects.js';
++import { registerCanonicalLibrary } from './routes/canonical.js';
++import { createCanonicalLibrary } from './canonical.js';
+ import { registerRenders } from './routes/renders.js';
+ import { registerHealth } from './routes/health.js';
+ import { assertLocal, registerLocalOnly } from './security.js';
+@@ -57,6 +59,7 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
+     registerRenders(app, createRenderQueue(db, layout));
+     registerProjects(app, library);
+     registerPackages(app, library);
++    registerCanonicalLibrary(app, createCanonicalLibrary(db, layout, library));
+   }
+   return app;
+ }
+diff --git a/apps/api/src/canonical.ts b/apps/api/src/canonical.ts
+new file mode 100644
+index 0000000..e136e70
+--- /dev/null
++++ b/apps/api/src/canonical.ts
+@@ -0,0 +1,210 @@
++/**
++ * The shared character and asset library (ADR-008). Asset files are content addressed
++ * and never rewritten; character versions are only ever inserted.
++ */
++import { createHash, randomUUID } from 'node:crypto';
++import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
++import { readFile } from 'node:fs/promises';
++import { join } from 'node:path';
++import { checkWav, validateCharacter, type AssetType } from '@cas/contracts';
++import type { Db } from './db/database.js';
++import { ApiError } from './errors.js';
++import type { Library } from './library.js';
++import { maxFileBytes } from './package/limits.js';
++import { checkSignature } from './package/signatures.js';
++import { checkSvg, SvgError } from './package/svg.js';
++import type { DataLayout } from './paths.js';
++
++const TYPES: Record<string, AssetType> = { svg: 'svg', png: 'image', webp: 'image', wav: 'audio', woff2: 'font' };
++
++export interface AssetMeta { name: string; license?: string | null; category?: string; tags?: string[] }
++export interface VersionInput { definition: Record<string, unknown>; assets: Record<string, string>; note?: string }
++export interface CharacterMeta { name?: string; description?: string; tags?: string[]; references?: string[] }
++
++const ASSET = 'sha256, name, type, extension, bytes, license, category, tags, created_at AS createdAt';
++const CHARACTER = 'id, character_key AS characterKey, name, description, tags, reference_ids AS "references", created_at AS createdAt, updated_at AS updatedAt';
++type Row = Record<string, unknown>;
++
++const parse = (row: Row, ...keys: string[]): Row => {
++  for (const key of keys) row[key] = JSON.parse(row[key] as string) as unknown;
++  return row;
++};
++const notFound = (what: string) => new ApiError(404, 'NOT_FOUND', `${what} not found`);
++const badAsset = (message: string) => new ApiError(422, 'ASSET_INVALID', message);
++const cleanTags = (tags: string[] = []) => JSON.stringify([...new Set(tags.map((t) => t.trim()).filter(Boolean))]);
++/** Key order must not make two equal definitions look different. */
++const canonical = (value: unknown): string => JSON.stringify(value, (_, v: unknown) =>
++  v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
++
++export type CanonicalLibrary = ReturnType<typeof createCanonicalLibrary>;
++
++export function createCanonicalLibrary(db: Db, layout: DataLayout, library: Library) {
++  const directory = join(layout.root, 'library');
++  const now = () => new Date().toISOString();
++
++  const asset = (sha256: string): Row => {
++    const row = db.prepare(`SELECT ${ASSET} FROM library_assets WHERE sha256 = ?`).get(sha256) as Row | undefined;
++    if (!row) throw notFound('Library asset');
++    return parse(row, 'tags');
++  };
++
++  function addAsset(data: Buffer, extension: string, meta: AssetMeta): { record: Row; created: boolean } {
++    const type = TYPES[extension];
++    const file = `asset.${extension}`;
++    if (!type) throw badAsset('Use an svg, png, webp, wav or woff2 file');
++    if (data.length === 0 || data.length > maxFileBytes(file)) throw badAsset('The file is empty or too large');
++    try {
++      if (type === 'svg') checkSvg(data);
++      else if (type === 'audio') checkWav(data);
++      else {
++        const problem = checkSignature(file, data);
++        if (problem) throw badAsset(problem.message);
++      }
++    } catch (error) {
++      if (error instanceof SvgError || type === 'audio') throw badAsset((error as Error).message);
++      throw error;
++    }
++    const sha256 = createHash('sha256').update(data).digest('hex');
++    if (db.prepare('SELECT 1 FROM library_assets WHERE sha256 = ?').get(sha256)) return { record: asset(sha256), created: false };
++    mkdirSync(directory, { recursive: true, mode: 0o700 });
++    const target = join(directory, `${sha256}.${extension}`);
++    if (!existsSync(target)) {
++      const temporary = join(layout.temp, randomUUID());
++      writeFileSync(temporary, data, { flush: true });
++      renameSync(temporary, target);
++    }
++    db.prepare('INSERT INTO library_assets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
++      .run(sha256, meta.name, type, extension, data.length, meta.license ?? null, meta.category ?? '', cleanTags(meta.tags), now());
++    return { record: asset(sha256), created: true };
++  }
++
++  const packageAsset = async (recordId: string, assetId: string) => {
++    const { path, data } = await library.readAsset(recordId, assetId);
++    const license = db.prepare('SELECT license FROM assets WHERE package_record_id = ? AND id = ?').pluck().get(recordId, assetId) as string | null;
++    return addAsset(data, path.slice(path.lastIndexOf('.') + 1), { name: assetId, license });
++  };
++
++  const character = (id: string): Row => {
++    const row = db.prepare(`SELECT ${CHARACTER} FROM library_characters WHERE id = ?`).get(id) as Row | undefined;
++    if (!row) throw notFound('Library character');
++    return parse(row, 'tags', 'references');
++  };
++  const versions = (id: string): Row[] => (db.prepare(
++    'SELECT version, definition, assets, note, created_at AS createdAt FROM library_character_versions WHERE character_id = ? ORDER BY version',
++  ).all(id) as Row[]).map((row) => parse(row, 'definition', 'assets'));
++
++  function check({ definition, assets }: VersionInput): void {
++    const types = new Map<string, AssetType>();
++    for (const [localId, sha256] of Object.entries(assets)) types.set(localId, asset(sha256)['type'] as AssetType);
++    const issues = validateCharacter(definition, types);
++    if (issues.length > 0) {
++      throw new ApiError(422, 'CHARACTER_INVALID', 'The character failed validation',
++        issues.slice(0, 20).map((i) => ({ path: i.pointer, message: i.message })));
++    }
++  }
++
++  /** Adds a version unless it equals the newest one. Existing versions are never touched. */
++  function addVersion(id: string, input: VersionInput): boolean {
++    const current = character(id);
++    check(input);
++    if (input.definition['id'] !== current['characterKey']) {
++      throw new ApiError(409, 'CHARACTER_ID_MISMATCH', `The definition id must stay "${String(current['characterKey'])}"`);
++    }
++    const last = versions(id).at(-1);
++    if (last && canonical([last['definition'], last['assets']]) === canonical([input.definition, input.assets])) return false;
++    db.transaction(() => {
++      db.prepare('INSERT INTO library_character_versions VALUES (?, ?, ?, ?, ?, ?)')
++        .run(id, Number(last?.['version'] ?? 0) + 1, JSON.stringify(input.definition), JSON.stringify(input.assets), input.note ?? '', now());
++      db.prepare('UPDATE library_characters SET updated_at = ? WHERE id = ?').run(now(), id);
++    })();
++    return true;
++  }
++
++  function createCharacter(input: VersionInput & CharacterMeta): string {
++    check(input);
++    const key = input.definition['id'] as string;
++    if (db.prepare('SELECT 1 FROM library_characters WHERE character_key = ?').get(key)) {
++      throw new ApiError(409, 'CHARACTER_EXISTS', `"${key}" is already in the library. Add a new version to it.`);
++    }
++    const id = randomUUID();
++    db.transaction(() => {
++      db.prepare('INSERT INTO library_characters VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
++        .run(id, key, input.name?.trim() || String(input.definition['name']), input.description ?? '', cleanTags(input.tags), '[]', now(), now());
++      addVersion(id, input);
++    })();
++    return id;
++  }
++
++  const detail = (id: string) => ({
++    ...character(id),
++    versions: versions(id),
++    episodes: db.prepare(`SELECT e.id AS episodeId, e.number, e.title, p.id AS projectId, p.name AS projectName, r.version
++      FROM episode_characters r JOIN episodes e ON e.id = r.episode_id JOIN projects p ON p.id = e.project_id
++      WHERE r.character_id = ? ORDER BY p.name, e.number`).all(id),
++  });
++
++  return {
++    listAssets: () => (db.prepare(`SELECT ${ASSET} FROM library_assets ORDER BY name`).all() as Row[]).map((row) => parse(row, 'tags')),
++    addAsset,
++    importAsset: packageAsset,
++    updateAsset(sha256: string, input: Partial<AssetMeta>) {
++      const current = asset(sha256);
++      db.prepare('UPDATE library_assets SET name = ?, license = ?, category = ?, tags = ? WHERE sha256 = ?').run(
++        input.name ?? current['name'], input.license === undefined ? current['license'] : input.license,
++        input.category ?? current['category'], cleanTags(input.tags ?? (current['tags'] as string[])), sha256);
++      return asset(sha256);
++    },
++    async readAsset(sha256: string) {
++      const extension = asset(sha256)['extension'] as string;
++      return { extension, data: await readFile(join(directory, `${sha256}.${extension}`)) };
++    },
++
++    listCharacters: () => (db.prepare(`SELECT ${CHARACTER} FROM library_characters ORDER BY name`).all() as Row[])
++      .map((row) => ({ ...parse(row, 'tags', 'references'), latest: versions(row['id'] as string).at(-1) })),
++    character: detail,
++    create: (input: VersionInput & CharacterMeta) => detail(createCharacter(input)),
++    newVersion(id: string, input: VersionInput) {
++      const created = addVersion(id, input);
++      return { record: detail(id), created };
++    },
++    /** New identity, or a new version of the character with the same id. */
++    async importCharacter(recordId: string, characterKey: string) {
++      const definition = (await library.listCharacters(recordId) as VersionInput['definition'][]).find((c) => c['id'] === characterKey);
++      if (!definition) throw notFound('Character in this package');
++      const parts = definition['parts'] as { variants: Record<string, string> }[];
++      const assets: Record<string, string> = {};
++      for (const localId of new Set(parts.flatMap((p) => Object.values(p.variants)))) {
++        assets[localId] = (await packageAsset(recordId, localId)).record['sha256'] as string;
++      }
++      const input = { definition, assets, note: 'Added from a package' };
++      const id = db.prepare('SELECT id FROM library_characters WHERE character_key = ?').pluck().get(characterKey) as string | undefined;
++      if (!id) return { record: detail(createCharacter(input)), created: true };
++      const created = addVersion(id, input);
++      return { record: detail(id), created };
++    },
++    update(id: string, input: CharacterMeta) {
++      const current = character(id);
++      for (const sha256 of input.references ?? []) {
++        if (!['svg', 'image'].includes(asset(sha256)['type'] as string)) throw badAsset('A visual reference must be a picture');
++      }
++      db.prepare('UPDATE library_characters SET name = ?, description = ?, tags = ?, reference_ids = ?, updated_at = ? WHERE id = ?').run(
++        input.name ?? current['name'], input.description ?? current['description'], cleanTags(input.tags ?? (current['tags'] as string[])),
++        JSON.stringify(input.references ?? current['references']), now(), id);
++      return detail(id);
++    },
++
++    /** An episode pins one version; it moves only when asked. */
++    pin(episodeId: string, characterId: string, version: number) {
++      library.getEpisode(episodeId);
++      if (!db.prepare('SELECT 1 FROM library_character_versions WHERE character_id = ? AND version = ?').get(characterId, version)) {
++        throw notFound('Character version');
++      }
++      db.prepare(`INSERT INTO episode_characters VALUES (?, ?, ?)
++        ON CONFLICT (episode_id, character_id) DO UPDATE SET version = excluded.version`).run(episodeId, characterId, version);
++      return detail(characterId);
++    },
++    unpin(episodeId: string, characterId: string) {
++      db.prepare('DELETE FROM episode_characters WHERE episode_id = ? AND character_id = ?').run(episodeId, characterId);
++    },
++  };
++}
+diff --git a/apps/api/src/db/migrations.ts b/apps/api/src/db/migrations.ts
+index 23254a7..cca1b33 100644
+--- a/apps/api/src/db/migrations.ts
++++ b/apps/api/src/db/migrations.ts
+@@ -107,6 +107,49 @@ export const MIGRATIONS: readonly Migration[] = [
+       ALTER TABLE render_jobs ADD COLUMN warnings TEXT NOT NULL DEFAULT '[]';
+     `,
+   },
++  {
++    version: 5,
++    name: 'character_and_asset_library',
++    sql: `
++      CREATE TABLE library_assets (
++        sha256      TEXT PRIMARY KEY,
++        name        TEXT NOT NULL,
++        type        TEXT NOT NULL CHECK (type IN ('svg', 'image', 'audio', 'font')),
++        extension   TEXT NOT NULL,
++        bytes       INTEGER NOT NULL,
++        license     TEXT,
++        category    TEXT NOT NULL,
++        tags        TEXT NOT NULL,
++        created_at  TEXT NOT NULL
++      ) STRICT;
++      CREATE TABLE library_characters (
++        id            TEXT PRIMARY KEY,
++        character_key TEXT NOT NULL UNIQUE,
++        name          TEXT NOT NULL,
++        description   TEXT NOT NULL,
++        tags          TEXT NOT NULL,
++        reference_ids TEXT NOT NULL,
++        created_at    TEXT NOT NULL,
++        updated_at    TEXT NOT NULL
++      ) STRICT;
++      CREATE TABLE library_character_versions (
++        character_id TEXT NOT NULL REFERENCES library_characters(id),
++        version      INTEGER NOT NULL,
++        definition   TEXT NOT NULL,
++        assets       TEXT NOT NULL,
++        note         TEXT NOT NULL,
++        created_at   TEXT NOT NULL,
++        PRIMARY KEY (character_id, version)
++      ) STRICT;
++      CREATE TABLE episode_characters (
++        episode_id   TEXT NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
++        character_id TEXT NOT NULL,
++        version      INTEGER NOT NULL,
++        PRIMARY KEY (episode_id, character_id),
++        FOREIGN KEY (character_id, version) REFERENCES library_character_versions(character_id, version)
++      ) STRICT;
++    `,
++  },
+ ];
+ 
+ const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');
+diff --git a/apps/api/src/routes/canonical.ts b/apps/api/src/routes/canonical.ts
+new file mode 100644
+index 0000000..68add60
+--- /dev/null
++++ b/apps/api/src/routes/canonical.ts
+@@ -0,0 +1,83 @@
++/** Routes of the shared library (ADR-008, docs/API_CONTRACT.md). */
++import type { FastifyInstance } from 'fastify';
++import type { AssetMeta, CanonicalLibrary, CharacterMeta, VersionInput } from '../canonical.js';
++import { ApiError } from '../errors.js';
++import { object } from './schemas.js';
++
++const MEDIA_TYPES: Record<string, string> = { svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', wav: 'audio/wav', woff2: 'font/woff2' };
++const MAX_UPLOAD = 120 * 1024 * 1024;
++
++const id = { type: 'string', maxLength: 64 };
++const sha256 = { type: 'string', pattern: '^[0-9a-f]{64}$' };
++const name = { type: 'string', maxLength: 200, pattern: '\\S' };
++const text = { type: 'string', maxLength: 2000 };
++const tags = { type: 'array', maxItems: 30, items: { type: 'string', maxLength: 40 } };
++const version = {
++  definition: { type: 'object' },
++  assets: { type: 'object', maxProperties: 500, additionalProperties: sha256 },
++  note: text,
++};
++const meta = { name, description: text, tags };
++
++type Id = { id: string };
++type Sha = { sha256: string };
++
++export function registerCanonicalLibrary(app: FastifyInstance, shared: CanonicalLibrary): void {
++  app.get('/v1/library/assets', async () => ({ items: shared.listAssets(), nextCursor: null }));
++  // A separate scope, so that only this route accepts raw bytes.
++  app.register(async (scope) => {
++    scope.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
++    scope.post<{ Querystring: { name: string; extension: string; license?: string; category?: string; tags?: string }; Body: Buffer }>(
++      '/v1/library/assets',
++      { bodyLimit: MAX_UPLOAD, schema: { querystring: object({ name, extension: id, license: text, category: id, tags: text }, ['name', 'extension']) } },
++      async (r, reply) => {
++        if (!Buffer.isBuffer(r.body)) throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'Send the file as application/octet-stream');
++        const { extension, tags: list, ...rest } = r.query;
++        const { record, created } = shared.addAsset(r.body, extension, { ...rest, tags: list?.split(',') ?? [] });
++        return reply.code(created ? 201 : 200).send(record);
++      });
++  });
++  app.post<{ Body: { packageRecordId: string; assetId: string } }>('/v1/library/assets/import',
++    { schema: { body: object({ packageRecordId: id, assetId: name }) } },
++    async (r, reply) => {
++      const { record, created } = await shared.importAsset(r.body.packageRecordId, r.body.assetId);
++      return reply.code(created ? 201 : 200).send(record);
++    });
++  app.patch<{ Params: Sha; Body: Partial<AssetMeta> }>('/v1/library/assets/:sha256',
++    { schema: { params: object({ sha256 }), body: object({ name, license: { type: ['string', 'null'], maxLength: 2000 }, category: { type: 'string', maxLength: 64 }, tags }, [], { minProperties: 1 }) } },
++    async (r) => shared.updateAsset(r.params.sha256, r.body));
++  app.get<{ Params: Sha }>('/v1/library/assets/:sha256/content', { schema: { params: object({ sha256 }) } }, async (r, reply) => {
++    const { extension, data } = await shared.readAsset(r.params.sha256);
++    reply.header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
++    return reply.type(MEDIA_TYPES[extension]!).send(data);
++  });
++
++  app.get('/v1/library/characters', async () => ({ items: shared.listCharacters(), nextCursor: null }));
++  app.post<{ Body: VersionInput & CharacterMeta }>('/v1/library/characters',
++    { schema: { body: object({ ...version, ...meta }, ['definition', 'assets']) } },
++    async (r, reply) => reply.code(201).send(shared.create(r.body)));
++  app.post<{ Body: { packageRecordId: string; characterId: string } }>('/v1/library/characters/import',
++    { schema: { body: object({ packageRecordId: id, characterId: name }) } },
++    async (r, reply) => {
++      const { record, created } = await shared.importCharacter(r.body.packageRecordId, r.body.characterId);
++      return reply.code(created ? 201 : 200).send(record);
++    });
++  app.get<{ Params: Id }>('/v1/library/characters/:id', { schema: { params: object({ id }) } },
++    async (r) => shared.character(r.params.id));
++  app.patch<{ Params: Id; Body: CharacterMeta }>('/v1/library/characters/:id',
++    { schema: { params: object({ id }), body: object({ ...meta, references: { type: 'array', maxItems: 30, items: sha256 } }, [], { minProperties: 1 }) } },
++    async (r) => shared.update(r.params.id, r.body));
++  app.post<{ Params: Id; Body: VersionInput }>('/v1/library/characters/:id/versions',
++    { schema: { params: object({ id }), body: object(version, ['definition', 'assets']) } },
++    async (r, reply) => {
++      const { record, created } = shared.newVersion(r.params.id, r.body);
++      return reply.code(created ? 201 : 200).send(record);
++    });
++
++  const pin = object({ id, characterId: id });
++  app.put<{ Params: Id & { characterId: string }; Body: { version: number } }>('/v1/episodes/:id/characters/:characterId',
++    { schema: { params: pin, body: object({ version: { type: 'integer', minimum: 1 } }) } },
++    async (r) => shared.pin(r.params.id, r.params.characterId, r.body.version));
++  app.delete<{ Params: Id & { characterId: string } }>('/v1/episodes/:id/characters/:characterId', { schema: { params: pin } },
++    async (r, reply) => { shared.unpin(r.params.id, r.params.characterId); return reply.code(204).send(); });
++}
+diff --git a/apps/studio/src/Root.tsx b/apps/studio/src/Root.tsx
+index 64622c5..9b21166 100644
+--- a/apps/studio/src/Root.tsx
++++ b/apps/studio/src/Root.tsx
+@@ -25,8 +25,8 @@ export function Root() {
+       {route.page === 'dashboard' && <DashboardPage />}
+       {route.page === 'projects' && <ProjectsPage projectId={route.projectId} />}
+       {route.page === 'production' && <ProductionPage projectId={route.projectId} episodeId={route.episodeId} />}
+-      {route.page === 'characters' && <CharactersPage projectId={route.projectId} />}
+-      {route.page === 'assets' && <AssetsPage projectId={route.projectId} />}
++      {route.page === 'characters' && <CharactersPage id={route.id} projectId={route.projectId} />}
++      {route.page === 'assets' && <AssetsPage id={route.id} projectId={route.projectId} />}
+       {route.page === 'preview' && <App authoring={authoring} />}
+     </AppShell>
+   );
+diff --git a/apps/studio/src/library/AddToLibrary.tsx b/apps/studio/src/library/AddToLibrary.tsx
+new file mode 100644
+index 0000000..706e915
+--- /dev/null
++++ b/apps/studio/src/library/AddToLibrary.tsx
+@@ -0,0 +1,18 @@
++import { useState } from 'react';
++import { post } from '../production/api.js';
++import { Button, ErrorNotice } from '../ui/index.js';
++
++export function AddToLibrary({ path, body }: { path: string; body: unknown }) {
++  const [state, setState] = useState<'idle' | 'busy' | 'done'>('idle');
++  const [error, setError] = useState('');
++  return (
++    <div className="space-y-2">
++      <Button disabled={state !== 'idle'} onClick={() => {
++        setState('busy');
++        setError('');
++        post(path, body).then(() => setState('done'), (e: Error) => { setState('idle'); setError(e.message); });
++      }}>{state === 'done' ? 'In library' : 'Add to library'}</Button>
++      <ErrorNotice message={error} />
++    </div>
++  );
++}
+diff --git a/apps/studio/src/library/AssetsPage.tsx b/apps/studio/src/library/AssetsPage.tsx
+index 64b782b..2b53c28 100644
+--- a/apps/studio/src/library/AssetsPage.tsx
++++ b/apps/studio/src/library/AssetsPage.tsx
+@@ -1,49 +1,111 @@
+-import { useState } from 'react';
+-import { Empty, fieldClass } from '../ui/index.js';
+-import type { LibraryAsset } from './data.js';
+-import { LibraryPage } from './LibraryPage.js';
++/** The shared asset library: upload, preview, describe, search. */
++import { useState, type FormEvent } from 'react';
++import { useList } from '../data/useList.js';
++import { request, send } from '../production/api.js';
++import { Button, buttonClass, Empty, ErrorNotice, fieldClass, Loading, Page, Panel } from '../ui/index.js';
++import { PackageAssetsPage } from './PackageAssetsPage.js';
++import { contentUrl, matches, splitTags, type SharedAsset } from './shared.js';
+ 
+-const TYPES = ['svg', 'image', 'audio', 'font'] as const;
++const CATEGORIES = ['character', 'background', 'prop', 'effect', 'audio', 'other'];
++const options = (values: string[]) => values.map((v) => <option key={v} value={v}>{v}</option>);
+ 
+-function AssetList({ assets }: { assets: LibraryAsset[] }) {
++function Upload({ onDone }: { onDone: () => void }) {
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++
++  async function submit(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    const element = event.currentTarget;
++    const form = new FormData(element);
++    setBusy(true);
++    const failures: string[] = [];
++    for (const file of form.getAll('files') as File[]) {
++      const dot = file.name.lastIndexOf('.');
++      const query = new URLSearchParams({
++        name: file.name.slice(0, dot), extension: file.name.slice(dot + 1).toLowerCase(), category: String(form.get('category')),
++        license: String(form.get('license')).trim(), tags: String(form.get('tags')),
++      });
++      await request(`/library/assets?${query}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file })
++        .catch((e: Error) => failures.push(`${file.name}: ${e.message}`));
++    }
++    setBusy(false);
++    setError(failures.join('\n'));
++    if (failures.length === 0) element.reset();
++    onDone();
++  }
++
++  return (
++    <Panel title="Upload assets">
++      <form className="flex flex-wrap items-center gap-2 text-sm" onSubmit={(e) => void submit(e)}>
++        <input type="file" name="files" multiple required accept=".svg,.png,.webp,.wav,.woff2" aria-label="Files" />
++        <select name="category" aria-label="Category" className={fieldClass}>{options(CATEGORIES)}</select>
++        <input name="license" required aria-label="Source and license" placeholder="Source and license" className={fieldClass} />
++        <input name="tags" aria-label="Tags" placeholder="Tags, comma separated" className={fieldClass} />
++        <Button type="submit" primary disabled={busy}>Upload</Button>
++      </form>
++      <ErrorNotice message={error} />
++    </Panel>
++  );
++}
++
++function Card({ asset, onSaved }: { asset: SharedAsset; onSaved: () => void }) {
++  const [error, setError] = useState('');
++  function save(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    const form = new FormData(event.currentTarget);
++    setError('');
++    send('PATCH', `/library/assets/${asset.sha256}`, {
++      name: String(form.get('name')), category: String(form.get('category')),
++      license: String(form.get('license')).trim() || null, tags: splitTags(String(form.get('tags'))),
++    }).then(onSaved, (e: Error) => setError(e.message));
++  }
++  return (
++    <li className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm">
++      {(asset.type === 'svg' || asset.type === 'image') && <img src={contentUrl(asset.sha256)} alt="" loading="lazy" className="h-28 w-full rounded bg-neutral-700 object-contain" />}
++      {asset.type === 'audio' && <audio controls preload="none" src={contentUrl(asset.sha256)} aria-label={asset.name} className="w-full" />}
++      <p className="font-medium">{asset.name}.{asset.extension}</p>
++      <p className="text-neutral-500">{[asset.category || 'uncategorised', `${(asset.bytes / 1024).toFixed(1)} KB`, ...asset.tags].join(', ')}</p>
++      <p className={asset.license ? 'text-neutral-400' : 'text-amber-400'}>{asset.license ?? 'No license recorded'}</p>
++      <a href={contentUrl(asset.sha256)} download={`${asset.name}.${asset.extension}`} className={buttonClass}>Download</a>
++      <details>
++        <summary className="cursor-pointer">Edit details</summary>
++        <form className="space-y-2 pt-2" onSubmit={save}>
++          <input name="name" aria-label="Name" defaultValue={asset.name} required className={`${fieldClass} w-full`} />
++          <select name="category" aria-label="Category" defaultValue={asset.category} className={`${fieldClass} w-full`}><option value="">uncategorised</option>{options(CATEGORIES)}</select>
++          <input name="license" aria-label="Source and license" defaultValue={asset.license ?? ''} placeholder="Source and license" className={`${fieldClass} w-full`} />
++          <input name="tags" aria-label="Tags" defaultValue={asset.tags.join(', ')} placeholder="Tags" className={`${fieldClass} w-full`} />
++          <Button type="submit">Save details</Button>
++        </form>
++        <ErrorNotice message={error} />
++      </details>
++    </li>
++  );
++}
++
++function AssetLibrary() {
++  const assets = useList<SharedAsset>('/library/assets');
+   const [search, setSearch] = useState('');
++  const [category, setCategory] = useState('');
+   const [type, setType] = useState('');
+-  const text = search.trim().toLowerCase();
+-  const shown = assets.filter((a) => (!type || a.type === type) && `${a.id} ${a.path}`.toLowerCase().includes(text));
+-
+-  if (assets.length === 0) return <Empty>No assets yet. Import a package into an episode.</Empty>;
++  const shown = assets.items.filter((a) => (!category || a.category === category) && (!type || a.type === type) && matches(search, a.name, ...a.tags));
+   return (
+-    <>
+-      <div className="flex flex-wrap items-center gap-2">
+-        <input type="search" aria-label="Search assets" placeholder="Search by name or path" value={search}
+-          onChange={(e) => setSearch(e.target.value)} className={fieldClass} />
+-        <select aria-label="Asset type" value={type} onChange={(e) => setType(e.target.value)} className={fieldClass}>
+-          <option value="">All types</option>
+-          {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+-        </select>
+-        <p className="text-sm text-neutral-400">{shown.length} of {assets.length}. All are episode-local.</p>
++    <Page title="Assets" actions={<a href="#assets/from" className={buttonClass}>Add from a package</a>}>
++      <Upload onDone={assets.reload} />
++      <ErrorNotice message={assets.error} onRetry={assets.reload} />
++      {assets.loading && <Loading />}
++      {assets.loaded && assets.items.length === 0 && <Empty>The library is empty. Upload files, or add them from an imported package.</Empty>}
++      <div className="flex flex-wrap gap-2">
++        <input type="search" aria-label="Search assets" placeholder="Search name or tag" value={search} onChange={(e) => setSearch(e.target.value)} className={fieldClass} />
++        <select aria-label="Filter by category" value={category} onChange={(e) => setCategory(e.target.value)} className={fieldClass}><option value="">All categories</option>{options(CATEGORIES)}</select>
++        <select aria-label="Filter by type" value={type} onChange={(e) => setType(e.target.value)} className={fieldClass}><option value="">All types</option>{options(['svg', 'image', 'audio', 'font'])}</select>
+       </div>
+-      {shown.length === 0 && <Empty>No asset matches.</Empty>}
+-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+-        {shown.map((a) => (
+-          <li key={a.sha256} className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm">
+-            {(a.type === 'svg' || a.type === 'image') && <img src={a.url} alt="" loading="lazy" className="h-28 w-full rounded bg-neutral-700 object-contain" />}
+-            {a.type === 'audio' && <audio controls preload="none" src={a.url} aria-label={a.id} className="w-full" />}
+-            <p className="truncate font-medium" title={a.path}>{a.id}</p>
+-            <p className="text-neutral-500">{a.type}, {(a.bytes / 1024).toFixed(1)} KB</p>
+-            <p className={a.license ? 'text-neutral-400' : 'text-amber-400'}>{a.license ?? 'No license recorded'}</p>
+-            <p className="text-neutral-500">Used in: {a.episodes.join(', ')}</p>
+-          </li>
+-        ))}
++      <ul className="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
++        {shown.map((a) => <Card key={a.sha256} asset={a} onSaved={assets.reload} />)}
+       </ul>
+-    </>
++    </Page>
+   );
+ }
+ 
+-export function AssetsPage({ projectId }: { projectId: string }) {
+-  return (
+-    <LibraryPage title="Assets" page="assets" projectId={projectId}>
+-      {({ assets }) => <AssetList key={projectId} assets={assets} />}
+-    </LibraryPage>
+-  );
++export function AssetsPage({ id, projectId }: { id: string; projectId: string }) {
++  return id === 'from' ? <PackageAssetsPage projectId={projectId} /> : <AssetLibrary />;
+ }
+diff --git a/apps/studio/src/library/CharacterDetail.tsx b/apps/studio/src/library/CharacterDetail.tsx
+new file mode 100644
+index 0000000..d7b1e5a
+--- /dev/null
++++ b/apps/studio/src/library/CharacterDetail.tsx
+@@ -0,0 +1,153 @@
++import { useCallback, useEffect, useState, type FormEvent } from 'react';
++import { useList } from '../data/useList.js';
++import { post, request, send, type Episode, type Project } from '../production/api.js';
++import { Button, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
++import { CharacterEditor } from './CharacterEditor.js';
++import { CharacterThumbnail } from './CharacterThumbnail.js';
++import { contentUrl, splitTags, urlsOf, type CharacterRecord, type SharedAsset } from './shared.js';
++
++type Act = (action: () => Promise<CharacterRecord>) => void;
++
++function Picker({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }) {
++  return (
++    <label className="flex items-center gap-2 text-sm">
++      {label}
++      <select className={fieldClass} value={value} onChange={(e) => onChange(e.target.value)}>
++        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
++      </select>
++    </label>
++  );
++}
++
++function EpisodeUse({ record, act, reload }: { record: CharacterRecord; act: Act; reload: () => void }) {
++  const [projectId, setProjectId] = useState('');
++  const [episodeId, setEpisodeId] = useState('');
++  const [version, setVersion] = useState(String(record.versions.at(-1)!.version));
++  const [error, setError] = useState('');
++  const projects = useList<Project>('/projects');
++  const episodes = useList<Episode>(projectId ? `/projects/${projectId}/episodes` : null);
++
++  return (
++    <Panel title="Episodes using this character">
++      <p className="text-sm text-neutral-400">Each episode keeps the version chosen here. This is a record only: a video draws the character inside its package.</p>
++      {record.episodes.length === 0 && <Empty>No episode refers to this character.</Empty>}
++      <ul className="divide-y divide-line">
++        {record.episodes.map((e) => (
++          <li key={e.episodeId} className="flex items-center justify-between gap-2 py-2 text-sm">
++            <span>{e.projectName}: {e.number}. {e.title}, version {e.version}</span>
++            <Button onClick={() => {
++              send('DELETE', `/episodes/${e.episodeId}/characters/${record.id}`).then(reload, (x: Error) => setError(x.message));
++            }}>Remove</Button>
++          </li>
++        ))}
++      </ul>
++      <div className="flex flex-wrap items-center gap-2">
++        <Picker label="Project" value={projectId} onChange={(v) => { setProjectId(v); setEpisodeId(''); }}
++          options={[['', 'Choose'], ...projects.items.map((p): [string, string] => [p.id, p.name])]} />
++        <Picker label="Episode" value={episodeId} onChange={setEpisodeId}
++          options={[['', 'Choose'], ...episodes.items.map((e): [string, string] => [e.id, `${e.number}. ${e.title}`])]} />
++        <Picker label="Version" value={version} onChange={setVersion}
++          options={record.versions.map((v): [string, string] => [String(v.version), String(v.version)])} />
++        <Button disabled={!episodeId} onClick={() => act(() => send<CharacterRecord>('PUT', `/episodes/${episodeId}/characters/${record.id}`, { version: Number(version) }))}>
++          Use in episode
++        </Button>
++      </div>
++      <ErrorNotice message={error || projects.error || episodes.error} />
++    </Panel>
++  );
++}
++
++function Loaded({ record, act, reload }: { record: CharacterRecord; act: Act; reload: () => void }) {
++  const [shown, setShown] = useState(0);
++  const [pose, setPose] = useState('');
++  const [expression, setExpression] = useState('');
++  const [editing, setEditing] = useState(false);
++  const library = useList<SharedAsset>('/library/assets');
++  const version = record.versions.find((v) => v.version === shown) ?? record.versions.at(-1)!;
++  const { definition } = version;
++  const names = (items?: Record<string, unknown>): [string, string][] => [['', 'Default'], ...Object.keys(items ?? {}).map((n): [string, string] => [n, n])];
++  const setReferences = (references: string[]) => act(() => send<CharacterRecord>('PATCH', `/library/characters/${record.id}`, { references }));
++
++  function saveIdentity(event: FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    const form = new FormData(event.currentTarget);
++    act(() => send<CharacterRecord>('PATCH', `/library/characters/${record.id}`, {
++      name: String(form.get('name')), description: String(form.get('description')), tags: splitTags(String(form.get('tags'))),
++    }));
++  }
++
++  return (
++    <div className="grid items-start gap-5 xl:grid-cols-2">
++      <Panel title={`Version ${version.version} of ${record.versions.length}`}>
++        <CharacterThumbnail def={definition} urls={urlsOf(version.assets)} height={380} pose={pose} expression={expression} />
++        <div className="flex flex-wrap gap-3">
++          <Picker label="Version" value={String(version.version)} onChange={(v) => setShown(Number(v))}
++            options={record.versions.map((v): [string, string] => [String(v.version), `${v.version}${v.note ? `: ${v.note}` : ''}`])} />
++          <Picker label="Pose" value={pose} onChange={setPose} options={names(definition.poses)} />
++          <Picker label="Expression" value={expression} onChange={setExpression} options={names(definition.expressions)} />
++        </div>
++        <ul aria-label="Art in this version" className="flex flex-wrap gap-2">
++          {Object.entries(version.assets).map(([id, sha]) => (
++            <li key={id}><a href={contentUrl(sha)} target="_blank" rel="noreferrer" title={id}>
++              <img src={contentUrl(sha)} alt={id} className="size-14 rounded bg-neutral-700 object-contain" />
++            </a></li>
++          ))}
++        </ul>
++        <Button onClick={() => setEditing(!editing)}>{editing ? 'Close editor' : 'Edit as a new version'}</Button>
++        {editing && <CharacterEditor key={version.version} initial={version} submitLabel="Save new version" onSave={async (input) => {
++          await post(`/library/characters/${record.id}/versions`, input);
++          setShown(0);
++          setEditing(false);
++          reload();
++        }} />}
++      </Panel>
++
++      <div className="space-y-5">
++        <Panel title="Identity">
++          <p className="text-sm text-neutral-500">Id “{record.characterKey}” never changes. These details apply to all versions.</p>
++          <form key={JSON.stringify([record.name, record.description, record.tags])} className="space-y-2" onSubmit={saveIdentity}>
++            <input name="name" aria-label="Name" defaultValue={record.name} required maxLength={200} className={`${fieldClass} w-full`} />
++            <textarea name="description" aria-label="Description" defaultValue={record.description} maxLength={2000} rows={3} placeholder="Description" className={`${fieldClass} w-full`} />
++            <input name="tags" aria-label="Tags" defaultValue={record.tags.join(', ')} placeholder="Tags, separated by commas" className={`${fieldClass} w-full`} />
++            <Button type="submit">Save details</Button>
++          </form>
++        </Panel>
++
++        <Panel title="Visual references">
++          <ul className="flex flex-wrap gap-2">
++            {record.references.map((sha) => (
++              <li key={sha} className="space-y-1">
++                <img src={contentUrl(sha)} alt="Reference" className="h-28 w-28 rounded bg-neutral-700 object-contain" />
++                <Button onClick={() => setReferences(record.references.filter((r) => r !== sha))}>Remove</Button>
++              </li>
++            ))}
++          </ul>
++          <Picker label="Add a picture" value="" onChange={(v) => { if (v) setReferences([...record.references, v]); }}
++            options={[['', 'Choose from Assets'], ...library.items.filter((a) => (a.type === 'svg' || a.type === 'image') && !record.references.includes(a.sha256))
++              .map((a): [string, string] => [a.sha256, a.name])]} />
++        </Panel>
++
++        <EpisodeUse record={record} act={act} reload={reload} />
++      </div>
++    </div>
++  );
++}
++
++export function CharacterDetail({ id }: { id: string }) {
++  const [record, setRecord] = useState<CharacterRecord>();
++  const [error, setError] = useState('');
++  const act: Act = useCallback((action) => {
++    setError('');
++    action().then(setRecord, (e: Error) => setError(e.message));
++  }, []);
++  const reload = useCallback(() => act(() => request<CharacterRecord>(`/library/characters/${id}`)), [act, id]);
++  useEffect(reload, [reload]);
++
++  return (
++    <Page title={record?.name ?? 'Character'} actions={<a href="#characters" className={`text-sm ${linkClass}`}>Back to library</a>}>
++      <ErrorNotice message={error} onRetry={reload} />
++      {!record && !error && <Loading />}
++      {record && <Loaded record={record} act={act} reload={reload} />}
++    </Page>
++  );
++}
+diff --git a/apps/studio/src/library/CharacterEditor.tsx b/apps/studio/src/library/CharacterEditor.tsx
+new file mode 100644
+index 0000000..b3052d6
+--- /dev/null
++++ b/apps/studio/src/library/CharacterEditor.tsx
+@@ -0,0 +1,81 @@
++/** A rig definition and the library SVG behind each of its asset ids. Saving never alters a saved version. */
++import { useState } from 'react';
++import { useList } from '../data/useList.js';
++import { Button, ErrorNotice, fieldClass, linkClass } from '../ui/index.js';
++import type { CharacterDef } from './data.js';
++import type { SharedAsset, Version } from './shared.js';
++
++function assetIds(text: string): string[] {
++  try {
++    const def = JSON.parse(text) as CharacterDef;
++    return [...new Set(def.parts.flatMap((p) => Object.values(p.variants)))];
++  } catch {
++    return [];
++  }
++}
++
++interface Props {
++  initial?: Version;
++  submitLabel: string;
++  onSave: (input: { definition: unknown; assets: Record<string, string>; note: string }) => Promise<void>;
++}
++
++export function CharacterEditor({ initial, submitLabel, onSave }: Props) {
++  const library = useList<SharedAsset>('/library/assets');
++  const svgs = library.items.filter((a) => a.type === 'svg');
++  const [text, setText] = useState(initial ? JSON.stringify(initial.definition, null, 2) : '');
++  const [chosen, setChosen] = useState<Record<string, string>>(initial?.assets ?? {});
++  const [note, setNote] = useState('');
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState('');
++
++  const ids = assetIds(text);
++  let characterId = '';
++  try { characterId = (JSON.parse(text) as CharacterDef).id; } catch { /* Not JSON yet. */ }
++  /** An id such as "sari-torso" matches a file uploaded as "torso" or "sari-torso". */
++  const guess = (id: string) => svgs.find((a) => a.name === id || `${characterId}-${a.name}` === id)?.sha256 ?? '';
++  const assets = Object.fromEntries(ids.map((id) => [id, chosen[id] ?? guess(id)]));
++
++  async function save() {
++    setBusy(true);
++    setError('');
++    try {
++      const missing = ids.filter((id) => !assets[id]);
++      if (missing.length > 0) throw new Error(`Choose an SVG for: ${missing.join(', ')}`);
++      await onSave({ definition: JSON.parse(text) as unknown, assets, note });
++    } catch (e) {
++      setError((e as Error).message);
++    } finally {
++      setBusy(false);
++    }
++  }
++
++  return (
++    <div className="space-y-3 text-sm">
++      <label className="block space-y-1">
++        <span>Rig definition (a Package 1.0 character.json)</span>
++        <input type="file" accept=".json" className="block" onChange={(e) => {
++          void e.target.files?.[0]?.text().then(setText);
++        }} />
++        <textarea value={text} onChange={(e) => setText(e.target.value)} rows={12} spellCheck={false} className={`${fieldClass} w-full font-mono`} />
++      </label>
++      {ids.length > 0 && (
++        <fieldset className="space-y-1">
++          <legend>Art for each part. Upload missing SVG files in <a href="#assets" className={linkClass}>Assets</a>.</legend>
++          {ids.map((id) => (
++            <label key={id} className="flex flex-wrap items-center justify-between gap-2">
++              {id}
++              <select className={fieldClass} value={assets[id]} onChange={(e) => setChosen({ ...chosen, [id]: e.target.value })}>
++                <option value="">Choose an SVG</option>
++                {svgs.map((a) => <option key={a.sha256} value={a.sha256}>{a.name} ({a.sha256.slice(0, 6)})</option>)}
++              </select>
++            </label>
++          ))}
++        </fieldset>
++      )}
++      <input aria-label="Version note" placeholder="What changed" value={note} onChange={(e) => setNote(e.target.value)} className={`${fieldClass} w-full`} />
++      <ErrorNotice message={error || library.error} />
++      <Button primary disabled={busy || ids.length === 0} onClick={() => void save()}>{submitLabel}</Button>
++    </div>
++  );
++}
+diff --git a/apps/studio/src/library/CharacterThumbnail.tsx b/apps/studio/src/library/CharacterThumbnail.tsx
+index 58c62f0..6f1e89a 100644
+--- a/apps/studio/src/library/CharacterThumbnail.tsx
++++ b/apps/studio/src/library/CharacterThumbnail.tsx
+@@ -1,27 +1,34 @@
+-/** The rig in its default variants, without pose rotation. */
++/** A still of the rig for browsing. The video is drawn by the scene runtime, not by this. */
+ import { useState } from 'react';
+ import type { CharacterDef } from './data.js';
+ 
+-export function CharacterThumbnail({ def, urls, height = 220 }: { def: CharacterDef; urls: Record<string, string>; height?: number }) {
+-  const [failed, setFailed] = useState(false);
++interface Props { def: CharacterDef; urls: Record<string, string>; height?: number; pose?: string; expression?: string }
++
++export function CharacterThumbnail({ def, urls, height = 220, pose = '', expression = '' }: Props) {
++  const [failed, setFailed] = useState('');
+   const scale = height / def.canvas.height;
+   const parts = new Map(def.parts.map((p) => [p.id, p]));
+-  /** A part's pivot sits at `position` inside its parent. Parents were checked for cycles at import. */
+-  const origin = (id: string | null): { x: number; y: number } => {
++  /** A part's pivot sits at `position` inside its parent. Cycles are rejected when content is stored. */
++  const matrix = (id: string | null): DOMMatrix => {
+     const part = id === null ? undefined : parts.get(id);
+-    if (!part) return { x: 0, y: 0 };
+-    const parent = origin(part.parentId);
+-    return { x: parent.x + part.position.x - part.pivot.x, y: parent.y + part.position.y - part.pivot.y };
++    if (!part) return new DOMMatrix();
++    const change = def.poses?.[pose]?.[part.id] ?? {};
++    return matrix(part.parentId)
++      .translate(part.position.x + (change.x ?? 0), part.position.y + (change.y ?? 0))
++      .rotate(change.rotation ?? 0)
++      .scale(change.scaleX ?? 1, change.scaleY ?? 1)
++      .translate(-part.pivot.x, -part.pivot.y);
+   };
++  const source = JSON.stringify(urls);
+ 
+-  if (failed) return <p className="text-sm text-amber-400">Preview could not be loaded.</p>;
++  if (failed === source) return <p className="text-sm text-amber-400">Preview could not be loaded.</p>;
+   return (
+-    <div role="img" aria-label={`${def.name}, default look`} className="relative shrink-0" style={{ width: def.canvas.width * scale, height }}>
++    <div role="img" aria-label={`${def.name} preview`} className="relative shrink-0" style={{ width: def.canvas.width * scale, height }}>
+       <div className="absolute left-0 top-0 origin-top-left" style={{ width: def.canvas.width, height: def.canvas.height, transform: `scale(${scale})` }}>
+         {def.parts.map((part) => {
+-          const at = origin(part.id);
+-          return <img key={part.id} src={urls[part.variants[part.defaultVariant] ?? '']} alt="" onError={() => setFailed(true)}
+-            className="absolute max-w-none" style={{ left: at.x, top: at.y, zIndex: part.drawOrder }} />;
++          const variant = def.expressions?.[expression]?.[part.id] ?? part.defaultVariant;
++          return <img key={part.id} src={urls[part.variants[variant] ?? '']} alt="" onError={() => setFailed(source)}
++            className="absolute left-0 top-0 max-w-none origin-top-left" style={{ transform: matrix(part.id).toString(), zIndex: part.drawOrder }} />;
+         })}
+       </div>
+     </div>
+diff --git a/apps/studio/src/library/CharactersPage.tsx b/apps/studio/src/library/CharactersPage.tsx
+index 2860107..fa974ca 100644
+--- a/apps/studio/src/library/CharactersPage.tsx
++++ b/apps/studio/src/library/CharactersPage.tsx
+@@ -1,37 +1,56 @@
+-import { Empty, Panel } from '../ui/index.js';
++/** The shared character library; its detail, creation and package views. */
++import { useState } from 'react';
++import { useList } from '../data/useList.js';
++import { post } from '../production/api.js';
++import { buttonClass, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
++import { CharacterDetail } from './CharacterDetail.js';
++import { CharacterEditor } from './CharacterEditor.js';
+ import { CharacterThumbnail } from './CharacterThumbnail.js';
+-import { LibraryPage } from './LibraryPage.js';
++import { PackageCharactersPage } from './PackageCharactersPage.js';
++import { matches, urlsOf, type CharacterRecord, type CharacterSummary } from './shared.js';
+ 
+-const names = (record?: Record<string, unknown>) => Object.keys(record ?? {}).join(', ') || 'none';
+-
+-export function CharactersPage({ projectId }: { projectId: string }) {
++function CharacterList() {
++  const characters = useList<CharacterSummary>('/library/characters');
++  const [search, setSearch] = useState('');
++  const shown = characters.items.filter((c) => matches(search, c.name, c.characterKey, c.description, ...c.tags));
+   return (
+-    <LibraryPage title="Characters" page="characters" projectId={projectId}>
+-      {({ characters }) => (characters.length === 0
+-        ? <Empty>No characters yet. Import a package that has characters into an episode.</Empty>
+-        : <div className="grid gap-4 lg:grid-cols-2">
+-          {characters.map(({ key, def, urls, episodes }) => {
+-            const conflict = characters.some((o) => o.key !== key && o.def.id === def.id && o.def.designVersion === def.designVersion);
+-            return (
+-              <Panel key={key} title={`${def.name} (design version ${def.designVersion})`}>
+-                {conflict && <p className="text-sm text-amber-400">Another definition of “{def.id}” uses this design version with different content.</p>}
+-                <div className="flex flex-wrap gap-4">
+-                  <CharacterThumbnail def={def} urls={urls} />
+-                  <dl className="min-w-40 flex-1 space-y-1 text-sm [&_dt]:text-neutral-500">
+-                    <dt>Identity</dt><dd>{def.id}, {def.status}</dd>
+-                    <dt>Expressions</dt><dd>{names(def.expressions)}</dd>
+-                    <dt>Poses</dt><dd>{names(def.poses)}</dd>
+-                    <dt>Used in episodes</dt><dd>{episodes.join(', ')}</dd>
+-                    {def.usageNotes && <><dt>Notes</dt><dd>{def.usageNotes}</dd></>}
+-                  </dl>
+-                </div>
+-                <ul aria-label="Palette" className="flex flex-wrap gap-1">
+-                  {def.palette?.map((color) => <li key={color} title={color} className="size-5 rounded-sm border border-line" style={{ background: color }}><span className="sr-only">{color}</span></li>)}
+-                </ul>
+-              </Panel>
+-            );
+-          })}
+-        </div>)}
+-    </LibraryPage>
++    <Page title="Characters" actions={<div className="flex flex-wrap gap-2">
++      <a href="#characters/from" className={buttonClass}>Add from a package</a>
++      <a href="#characters/new" className={buttonClass}>New character</a>
++    </div>}>
++      <ErrorNotice message={characters.error} onRetry={characters.reload} />
++      {characters.loading && <Loading />}
++      {characters.loaded && characters.items.length === 0 && <Empty>The library is empty. Add a character from an imported package, or create one.</Empty>}
++      {characters.items.length > 0 && <input type="search" aria-label="Search characters" placeholder="Search name, tag or description"
++        value={search} onChange={(e) => setSearch(e.target.value)} className={`${fieldClass} w-full max-w-sm`} />}
++      <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4">
++        {shown.map((c) => (
++          <li key={c.id}>
++            <a href={`#characters/${c.id}`} className="flex h-full flex-col items-center gap-2 rounded-md border border-line bg-surface p-3 hover:border-accent">
++              <CharacterThumbnail def={c.latest.definition} urls={urlsOf(c.latest.assets)} />
++              <span className="font-medium">{c.name}</span>
++              <span className="text-sm text-neutral-500">Version {c.latest.version}{c.tags.length > 0 && `, ${c.tags.join(', ')}`}</span>
++            </a>
++          </li>
++        ))}
++      </ul>
++    </Page>
+   );
+ }
++
++export function CharactersPage({ id, projectId }: { id: string; projectId: string }) {
++  if (id === 'from') return <PackageCharactersPage projectId={projectId} />;
++  if (id === 'new') {
++    return (
++      <Page title="New character" actions={<a href="#characters" className={`text-sm ${linkClass}`}>Back to library</a>}>
++        <Panel title="Definition and art">
++          <CharacterEditor submitLabel="Create character" onSave={async (input) => {
++            const created = await post<CharacterRecord>('/library/characters', { definition: input.definition, assets: input.assets, note: input.note });
++            location.hash = `#characters/${created.id}`;
++          }} />
++        </Panel>
++      </Page>
++    );
++  }
++  return id ? <CharacterDetail key={id} id={id} /> : <CharacterList />;
++}
+diff --git a/apps/studio/src/library/LibraryPage.tsx b/apps/studio/src/library/LibraryPage.tsx
+index 6bf1a0b..109dc5b 100644
+--- a/apps/studio/src/library/LibraryPage.tsx
++++ b/apps/studio/src/library/LibraryPage.tsx
+@@ -2,7 +2,7 @@
+ import type { ReactNode } from 'react';
+ import { useList } from '../data/useList.js';
+ import type { Project } from '../production/api.js';
+-import { Empty, ErrorNotice, fieldClass, Loading, Page } from '../ui/index.js';
++import { Empty, ErrorNotice, fieldClass, linkClass, Loading, Page } from '../ui/index.js';
+ import { useProjectLibrary } from './data.js';
+ 
+ interface Props {
+@@ -16,15 +16,16 @@ export function LibraryPage({ title, page, projectId, children }: Props) {
+   const projects = useList<Project>('/projects');
+   const library = useProjectLibrary(projectId);
+   return (
+-    <Page title={title} actions={
++    <Page title={title} actions={<div className="flex flex-wrap items-center gap-3">
++      <a href={`#${page}`} className={`text-sm ${linkClass}`}>Back to library</a>
+       <label className="flex items-center gap-2 text-sm">
+         Project
+-        <select className={fieldClass} value={projectId} onChange={(e) => { location.hash = `#${page}/${e.target.value}`; }}>
++        <select className={fieldClass} value={projectId} onChange={(e) => { location.hash = `#${page}/from/${e.target.value}`; }}>
+           <option value="">Choose a project</option>
+           {projects.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+         </select>
+       </label>
+-    }>
++    </div>}>
+       <ErrorNotice message={projects.error} onRetry={projects.reload} />
+       <ErrorNotice message={library.error} onRetry={library.reload} />
+       {!projectId && <Empty>Choose a project to see what its imported packages contain.</Empty>}
+diff --git a/apps/studio/src/library/PackageAssetsPage.tsx b/apps/studio/src/library/PackageAssetsPage.tsx
+new file mode 100644
+index 0000000..18711da
+--- /dev/null
++++ b/apps/studio/src/library/PackageAssetsPage.tsx
+@@ -0,0 +1,51 @@
++import { useState } from 'react';
++import { Empty, fieldClass } from '../ui/index.js';
++import { AddToLibrary } from './AddToLibrary.js';
++import type { LibraryAsset } from './data.js';
++import { LibraryPage } from './LibraryPage.js';
++
++const TYPES = ['svg', 'image', 'audio', 'font'] as const;
++
++function AssetList({ assets }: { assets: LibraryAsset[] }) {
++  const [search, setSearch] = useState('');
++  const [type, setType] = useState('');
++  const text = search.trim().toLowerCase();
++  const shown = assets.filter((a) => (!type || a.type === type) && `${a.id} ${a.path}`.toLowerCase().includes(text));
++
++  if (assets.length === 0) return <Empty>No assets yet. Import a package into an episode.</Empty>;
++  return (
++    <>
++      <div className="flex flex-wrap items-center gap-2">
++        <input type="search" aria-label="Search assets" placeholder="Search by name or path" value={search}
++          onChange={(e) => setSearch(e.target.value)} className={fieldClass} />
++        <select aria-label="Asset type" value={type} onChange={(e) => setType(e.target.value)} className={fieldClass}>
++          <option value="">All types</option>
++          {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
++        </select>
++        <p className="text-sm text-neutral-400">{shown.length} of {assets.length}. From this project’s packages.</p>
++      </div>
++      {shown.length === 0 && <Empty>No asset matches.</Empty>}
++      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
++        {shown.map((a) => (
++          <li key={a.sha256} className="space-y-2 rounded-md border border-line bg-surface p-3 text-sm">
++            {(a.type === 'svg' || a.type === 'image') && <img src={a.url} alt="" loading="lazy" className="h-28 w-full rounded bg-neutral-700 object-contain" />}
++            {a.type === 'audio' && <audio controls preload="none" src={a.url} aria-label={a.id} className="w-full" />}
++            <p className="truncate font-medium" title={a.path}>{a.id}</p>
++            <p className="text-neutral-500">{a.type}, {(a.bytes / 1024).toFixed(1)} KB</p>
++            <p className={a.license ? 'text-neutral-400' : 'text-amber-400'}>{a.license ?? 'No license recorded'}</p>
++            <p className="text-neutral-500">Used in: {a.episodes.join(', ')}</p>
++            <AddToLibrary path="/library/assets/import" body={{ packageRecordId: a.recordId, assetId: a.id }} />
++          </li>
++        ))}
++      </ul>
++    </>
++  );
++}
++
++export function PackageAssetsPage({ projectId }: { projectId: string }) {
++  return (
++    <LibraryPage title="Assets in packages" page="assets" projectId={projectId}>
++      {({ assets }) => <AssetList key={projectId} assets={assets} />}
++    </LibraryPage>
++  );
++}
+diff --git a/apps/studio/src/library/PackageCharactersPage.tsx b/apps/studio/src/library/PackageCharactersPage.tsx
+new file mode 100644
+index 0000000..db598a8
+--- /dev/null
++++ b/apps/studio/src/library/PackageCharactersPage.tsx
+@@ -0,0 +1,39 @@
++import { Empty, Panel } from '../ui/index.js';
++import { AddToLibrary } from './AddToLibrary.js';
++import { CharacterThumbnail } from './CharacterThumbnail.js';
++import { LibraryPage } from './LibraryPage.js';
++
++const names = (record?: Record<string, unknown>) => Object.keys(record ?? {}).join(', ') || 'none';
++
++export function PackageCharactersPage({ projectId }: { projectId: string }) {
++  return (
++    <LibraryPage title="Characters in packages" page="characters" projectId={projectId}>
++      {({ characters }) => (characters.length === 0
++        ? <Empty>No characters yet. Import a package that has characters into an episode.</Empty>
++        : <div className="grid gap-4 lg:grid-cols-2">
++          {characters.map(({ key, def, urls, episodes, recordId }) => {
++            const conflict = characters.some((o) => o.key !== key && o.def.id === def.id && o.def.designVersion === def.designVersion);
++            return (
++              <Panel key={key} title={`${def.name} (design version ${def.designVersion})`}>
++                {conflict && <p className="text-sm text-amber-400">Another definition of “{def.id}” uses this design version with different content.</p>}
++                <div className="flex flex-wrap gap-4">
++                  <CharacterThumbnail def={def} urls={urls} />
++                  <dl className="min-w-40 flex-1 space-y-1 text-sm [&_dt]:text-neutral-500">
++                    <dt>Identity</dt><dd>{def.id}, {def.status}</dd>
++                    <dt>Expressions</dt><dd>{names(def.expressions)}</dd>
++                    <dt>Poses</dt><dd>{names(def.poses)}</dd>
++                    <dt>Used in episodes</dt><dd>{episodes.join(', ')}</dd>
++                    {def.usageNotes && <><dt>Notes</dt><dd>{def.usageNotes}</dd></>}
++                  </dl>
++                </div>
++                <AddToLibrary path="/library/characters/import" body={{ packageRecordId: recordId, characterId: def.id }} />
++                <ul aria-label="Palette" className="flex flex-wrap gap-1">
++                  {def.palette?.map((color) => <li key={color} title={color} className="size-5 rounded-sm border border-line" style={{ background: color }}><span className="sr-only">{color}</span></li>)}
++                </ul>
++              </Panel>
++            );
++          })}
++        </div>)}
++    </LibraryPage>
++  );
++}
+diff --git a/apps/studio/src/library/data.ts b/apps/studio/src/library/data.ts
+index 70f480e..8769395 100644
+--- a/apps/studio/src/library/data.ts
++++ b/apps/studio/src/library/data.ts
+@@ -9,13 +9,14 @@ export interface CharacterDef {
+     id: string; parentId: string | null; position: { x: number; y: number }; pivot: { x: number; y: number };
+     drawOrder: number; variants: Record<string, string>; defaultVariant: string;
+   }[];
+-  poses?: Record<string, unknown>;
+-  expressions?: Record<string, unknown>;
++  poses?: Record<string, Record<string, { x?: number; y?: number; rotation?: number; scaleX?: number; scaleY?: number }>>;
++  expressions?: Record<string, Record<string, string>>;
+ }
+ 
+-export interface LibraryAsset extends AssetRecord { url: string; episodes: string[] }
++export interface LibraryAsset extends AssetRecord { url: string; recordId: string; episodes: string[] }
+ export interface LibraryCharacter {
+   key: string; def: CharacterDef; episodes: string[];
++  recordId: string;
+   /** Asset URLs by asset id, from the package the definition was read from. */
+   urls: Record<string, string>;
+ }
+@@ -32,7 +33,7 @@ async function load(projectId: string) {
+     for (const record of await all<PackageRecord>(`/episodes/${episode.id}/packages`)) {
+       const index = await all<AssetRecord>(`/packages/${record.id}/assets`);
+       for (const a of index) {
+-        const asset = assets.get(a.sha256) ?? { ...a, url: assetUrl(record.id, a.id), episodes: [] };
++        const asset = assets.get(a.sha256) ?? { ...a, url: assetUrl(record.id, a.id), recordId: record.id, episodes: [] };
+         addEpisode(asset.episodes);
+         assets.set(a.sha256, asset);
+       }
+@@ -43,7 +44,7 @@ async function load(projectId: string) {
+         // The same id is the same content only if the definition and its art both match.
+         const key = JSON.stringify([def, ids.map((id) => hashes.get(id))]);
+         const character = characters.get(key)
+-          ?? { key, def, episodes: [], urls: Object.fromEntries(ids.map((id) => [id, assetUrl(record.id, id)])) };
++          ?? { key, def, recordId: record.id, episodes: [], urls: Object.fromEntries(ids.map((id) => [id, assetUrl(record.id, id)])) };
+         addEpisode(character.episodes);
+         characters.set(key, character);
+       }
+diff --git a/apps/studio/src/library/shared.ts b/apps/studio/src/library/shared.ts
+new file mode 100644
+index 0000000..77f8716
+--- /dev/null
++++ b/apps/studio/src/library/shared.ts
+@@ -0,0 +1,19 @@
++/** Types and helpers of the shared library (/v1/library). */
++import type { CharacterDef } from './data.js';
++
++export interface SharedAsset {
++  sha256: string; name: string; type: 'svg' | 'image' | 'audio' | 'font'; extension: string; bytes: number;
++  license: string | null; category: string; tags: string[];
++}
++export interface Version { version: number; definition: CharacterDef; assets: Record<string, string>; note: string; createdAt: string }
++interface Identity { id: string; characterKey: string; name: string; description: string; tags: string[]; references: string[] }
++export interface CharacterSummary extends Identity { latest: Version }
++export interface CharacterRecord extends Identity {
++  versions: Version[];
++  episodes: { episodeId: string; number: number; title: string; projectName: string; version: number }[];
++}
++
++export const contentUrl = (sha256: string) => `/v1/library/assets/${sha256}/content`;
++export const urlsOf = (assets: Record<string, string>) => Object.fromEntries(Object.entries(assets).map(([id, sha]) => [id, contentUrl(sha)]));
++export const splitTags = (text: string) => text.split(',').map((t) => t.trim()).filter(Boolean);
++export const matches = (query: string, ...texts: string[]) => texts.join(' ').toLowerCase().includes(query.trim().toLowerCase());
+diff --git a/apps/studio/src/production/api.ts b/apps/studio/src/production/api.ts
+index 34a1ba2..c2536a4 100644
+--- a/apps/studio/src/production/api.ts
++++ b/apps/studio/src/production/api.ts
+@@ -16,10 +16,14 @@ export const isActive = (job: Job) => job.status === 'pending' || job.status ===
+ 
+ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+   const response = await fetch(`/v1${path}`, init).catch(() => null);
++  if (response?.status === 204) return undefined as T;
+   const body = await response?.json().catch(() => null) as
+-    (T & { error?: { code: string; message: string }; report?: { errors: { file: string; message: string }[] } }) | null | undefined;
++    (T & { error?: { code: string; message: string; details?: { path: string; message: string }[] }; report?: { errors: { file: string; message: string }[] } }) | null | undefined;
+   if (!response?.ok || !body) {
+-    const issues = body?.report?.errors.slice(0, 5).map((e) => `${e.file}: ${e.message}`) ?? [];
++    const issues = [
++      ...body?.report?.errors.slice(0, 5).map((e) => `${e.file}: ${e.message}`) ?? [],
++      ...body?.error?.details?.slice(0, 5).map((e) => `${e.path}: ${e.message}`) ?? [],
++    ];
+     throw new Error([body?.error?.message ?? 'Cannot reach the CAS API. Is it running?', ...issues].join('\n'));
+   }
+   return body;
+@@ -48,3 +52,7 @@ export async function all<T>(path: string): Promise<T[]> {
+ }
+ 
+ export const outputUrl = (jobId: string) => `/v1/renders/${jobId}/output`;
++
++export const send = <T>(method: 'PATCH' | 'PUT' | 'DELETE', path: string, body?: unknown) => request<T>(path, body === undefined
++  ? { method }
++  : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+diff --git a/apps/studio/src/shell/routes.ts b/apps/studio/src/shell/routes.ts
+index 3d715e9..b59f4cd 100644
+--- a/apps/studio/src/shell/routes.ts
++++ b/apps/studio/src/shell/routes.ts
+@@ -1,15 +1,17 @@
+ /** Screens are chosen by the URL hash, so they survive a reload and need no router. */
+ export type Route =
+   | { page: 'dashboard' | 'preview' }
+-  | { page: 'projects' | 'characters' | 'assets'; projectId: string }
++  | { page: 'projects'; projectId: string }
++  /** `id` is a library character, 'new' or 'from'; `projectId` belongs to 'from'. */
++  | { page: 'characters' | 'assets'; id: string; projectId: string }
+   | { page: 'production'; projectId: string; episodeId: string };
+ 
+ export function parseRoute(hash: string): Route {
+   const [page = '', projectId = '', episodeId = ''] = hash.replace(/^#\/?/, '').split('/');
+   switch (page) {
+-    case 'projects':
++    case 'projects': return { page, projectId };
+     case 'characters':
+-    case 'assets': return { page, projectId };
++    case 'assets': return { page, id: projectId, projectId: episodeId };
+     case 'production': return { page, projectId, episodeId };
+     case 'preview': return { page };
+     default: return { page: 'dashboard' };
+diff --git a/docs/API_CONTRACT.md b/docs/API_CONTRACT.md
+index c4b9ea0..904c9bf 100644
+--- a/docs/API_CONTRACT.md
++++ b/docs/API_CONTRACT.md
+@@ -95,3 +95,20 @@ Read-only. Both read the stored `package.zip`.
+ |---|---|
+ | `GET /v1/packages/:packageRecordId/characters` | `200 { items: CharacterDefinition[] }`, each as in the package (Package 1.0) |
+ | `GET /v1/packages/:packageRecordId/assets/:assetId/content` | `200` with the asset bytes and media type; sandboxing `Content-Security-Policy`; `404 NOT_FOUND` for an unknown asset |
++
++## Shared library (4B, ADR-008)
++Lists answer `{ items, nextCursor: null }`. Errors: `422 ASSET_INVALID`, `422 CHARACTER_INVALID` (with `details`), `409 CHARACTER_EXISTS`, `409 CHARACTER_ID_MISMATCH`.
++
++| Method and path | Request |
++|---|---|
++| `GET /v1/library/assets` | |
++| `POST /v1/library/assets?name&extension&license&category&tags` | bytes, `application/octet-stream`, at most 120 MB |
++| `POST /v1/library/assets/import` | `{ packageRecordId, assetId }` |
++| `PATCH /v1/library/assets/:sha256` | `{ name?, license?, category?, tags? }` |
++| `GET /v1/library/assets/:sha256/content` | |
++| `GET`, `POST /v1/library/characters` | `{ definition, assets: { assetId: sha256 }, name?, description?, tags?, note? }` |
++| `POST /v1/library/characters/import` | `{ packageRecordId, characterId }` |
++| `GET`, `PATCH /v1/library/characters/:id` | `{ name?, description?, tags?, references? }` |
++| `POST /v1/library/characters/:id/versions` | `{ definition, assets, note? }` |
++| `PUT /v1/episodes/:id/characters/:characterId` | `{ version }` |
++| `DELETE /v1/episodes/:id/characters/:characterId` | |
+diff --git a/docs/DECISIONS/ADR-008-asset-library.md b/docs/DECISIONS/ADR-008-asset-library.md
+index 28049ef..7091e70 100644
+--- a/docs/DECISIONS/ADR-008-asset-library.md
++++ b/docs/DECISIONS/ADR-008-asset-library.md
+@@ -1,20 +1,22 @@
+ # ADR-008: Character and asset libraries
+ 
+-Status: **Proposed**, awaiting owner approval.
++Status: **Accepted** by the owner (2026-12-27).
+ 
+ ## Context
+-Package 1.0 gives characters an `id`, `name`, `designVersion` and `status`, and indexes assets with a SHA-256. Packages are stored unchanged per episode. There is no storage for tags or for reusable canonical assets.
++Package 1.0 gives characters an `id`, `name`, `designVersion` and `status`, and indexes assets with a SHA-256. Packages are stored unchanged per episode.
+ 
+-## Part 1: read-only views (implemented with 4B, can be reverted on rejection)
+-Two `GET` routes read characters and asset bytes from a stored package (see API_CONTRACT.md). No database, package or render change. The Studio derives a project's library from its packages: assets are grouped by SHA-256, characters by `id` and content. Everything shown is episode-local.
++## Decision
++- One library shared by all projects, in the existing SQLite database (migration 5) and data directory (`library/<sha256>.<ext>`).
++- Assets are content addressed. Their bytes never change; name, category, tags and license can.
++- A character's identity is its definition `id`, unique in the library. Name, description, tags and visual references belong to the identity.
++- Versions (definition plus asset hashes) are only inserted. The library version number is separate from the definition's `designVersion`.
++- An episode pins one version and moves only when asked.
++- Uploads get the package checks: SVG rules, media signatures, WAV rules and the rig rules of `@cas/contracts`.
++- Read-only routes expose characters and assets of stored packages, so they can be added to the library.
+ 
+-## Part 2: managed library (not implemented)
+-- New migration: `library_assets` (project, SHA-256, name, type, license), `library_characters` (project, character id, design version, definition), `library_tags`.
+-- "Add to library" copies from an imported package. A canonical version is immutable; a change needs a higher `designVersion`.
+-- An episode refers to a canonical entry by matching SHA-256 and `(id, designVersion)`. Nothing is copied into or changed in a package, so Package 1.0 is unaffected.
+-- Uploading loose files is left out: assets enter only through validated package import.
+-
+-## Decisions needed
+-1. Accept Part 1's routes.
+-2. Accept Part 2's storage and reference model.
+-3. Is the library per project (proposed) or shared by all projects?
++## Consequences
++- Package 1.0, the renderer and the Audio Engine are unchanged.
++- **A pinned version is a record only.** A render draws the character embedded in its package. Composing packages from the library needs its own decision.
++- Two unrelated characters cannot share an `id`.
++- Nothing can be deleted from the library yet.
++- A data directory migrated to schema 5 cannot be opened by an older CAS. Back it up first.
+diff --git a/docs/PHASE_4_PLAN.md b/docs/PHASE_4_PLAN.md
+index be3bf45..48017a7 100644
+--- a/docs/PHASE_4_PLAN.md
++++ b/docs/PHASE_4_PLAN.md
+@@ -1,6 +1,6 @@
+ # Phase 4 Plan — Studio Production UI
+ 
+-Status (2026-12-27): **4B: read-only libraries implemented, untested, awaiting owner review; the managed library is proposed in [ADR-008](DECISIONS/ADR-008-asset-library.md) and not built. 4A: implemented. Typecheck and build only; unit tests, browser tests and the manual smoke test have not been run. No Phase 4 work has been accepted yet.**
++Status (2026-12-27): **4B: shared library implemented per [ADR-008](DECISIONS/ADR-008-asset-library.md); no tests written or run; awaiting owner review. 4A: implemented. Typecheck and build only; unit tests, browser tests and the manual smoke test have not been run. No Phase 4 work has been accepted yet.**
+ 
+ ## Goal
+ 
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index 4483613..7c1590d 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -48,7 +48,7 @@ Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md
+ 
+ ## Phase 4 — Studio Production UI
+ - [ ] Dashboard and project/episode browser (4A implemented; tests and owner review pending)
+-- [ ] Persistent character and asset library (read-only browsing implemented; managed library awaits ADR-008 approval)
++- [ ] Persistent character and asset library (4B implemented per ADR-008; tests and owner review pending)
+ - [ ] Storyboard and scene editor
+ - [ ] Timeline and cue inspector
+ - [ ] Render queue and output management
+diff --git a/packages/contracts/src/index.ts b/packages/contracts/src/index.ts
+index 0fbe157..23a4a26 100644
+--- a/packages/contracts/src/index.ts
++++ b/packages/contracts/src/index.ts
+@@ -2,4 +2,5 @@ export * from './types.js';
+ export * from './issues.js';
+ export * from './channels.js';
+ export { parseStrictJson, JsonError, MAX_JSON_BYTES } from './json.js';
++export { validateCharacter, checkWav } from './library.js';
+ export { validateDocuments, VALIDATOR_VERSION, type DocumentValidation } from './validate.js';
+diff --git a/packages/contracts/src/library.ts b/packages/contracts/src/library.ts
+new file mode 100644
+index 0000000..28cef61
+--- /dev/null
++++ b/packages/contracts/src/library.ts
+@@ -0,0 +1,28 @@
++/** Checks for content stored outside a package, with the same rules packages get. */
++import { parseWav } from '@cas/audio';
++import * as validators from './generated/validators.js';
++import { IssueList, type Issue } from './issues.js';
++import { checkCharacter } from './semantics.js';
++import type { AssetType, Character } from './types.js';
++
++/** `assets` maps the asset ids the character may name to their types. */
++export function validateCharacter(data: unknown, assets: ReadonlyMap<string, AssetType>): Issue[] {
++  const issues = new IssueList();
++  const validator = validators.character;
++  const version = (data as { schemaVersion?: unknown } | null)?.schemaVersion;
++  if (typeof version === 'string' && !/^1\.0\./.test(version)) {
++    issues.error('VERSION_UNSUPPORTED', 'character.json', '/schemaVersion', `Unsupported schema version "${version}"`);
++  } else if (!validator(data)) {
++    for (const e of validator.errors ?? []) issues.error('SCHEMA_INVALID', 'character.json', e.instancePath, e.message ?? e.keyword);
++  } else {
++    checkCharacter(data as Character, 'character.json', issues, (id, types, file, pointer) => {
++      const type = assets.get(id);
++      if (!type) issues.error('REF_ASSET_MISSING', file, pointer, `Unknown asset "${id}"`);
++      else if (!types.includes(type)) issues.error('REF_ASSET_TYPE', file, pointer, `Asset "${id}" must be ${types.join(' or ')}`);
++    });
++  }
++  return issues.sorted('error');
++}
++
++/** Throws if the bytes are not a WAV that a package would accept. */
++export const checkWav = (bytes: Uint8Array): void => void parseWav(bytes);
+diff --git a/packages/contracts/src/semantics.ts b/packages/contracts/src/semantics.ts
+index 674c200..b41f5ba 100644
+--- a/packages/contracts/src/semantics.ts
++++ b/packages/contracts/src/semantics.ts
+@@ -102,45 +102,7 @@ export function checkSemantics(docs: PackageDocuments, files: ReadonlyMap<string
+   unique(manifest.audio ?? [], 'manifest.json', '/audio', audioIds);
+   audio(manifest.audio ?? [], total, 'manifest.json');
+ 
+-  characters.forEach((c, i) => checkCharacter(c, manifest.characters[i]!.path));
+-
+-  function checkCharacter(character: Character, file: string): void {
+-    unique(character.parts, file, '/parts');
+-    unique(character.anchors, file, '/anchors');
+-    const parts = new Map(character.parts.map((p) => [p.id, p]));
+-    const drawOrders = new Set<number>();
+-    character.parts.forEach((part, i) => {
+-      const pointer = `/parts/${i}`;
+-      if (drawOrders.has(part.drawOrder)) issues.error('REF_DRAW_ORDER', file, `${pointer}/drawOrder`, 'drawOrder must be unique');
+-      drawOrders.add(part.drawOrder);
+-      if (part.parentId !== null && !parts.has(part.parentId)) issues.error('REF_PART_MISSING', file, `${pointer}/parentId`, `Unknown part "${part.parentId}"`);
+-      if (!Object.hasOwn(part.variants, part.defaultVariant)) issues.error('REF_VARIANT_MISSING', file, `${pointer}/defaultVariant`, 'Unknown variant');
+-      for (const [name, id] of Object.entries(part.variants)) asset(id, ['svg'], file, `${pointer}/variants/${name}`);
+-      // A chain longer than the part count can only be a cycle.
+-      let current = part.parentId;
+-      for (let steps = 0; current !== null && parts.has(current); steps++) {
+-        if (steps > parts.size) {
+-          issues.error('REF_PART_CYCLE', file, `${pointer}/parentId`, 'Part hierarchy has a cycle');
+-          break;
+-        }
+-        current = parts.get(current)!.parentId;
+-      }
+-    });
+-    if (character.parts.filter((p) => p.parentId === null).length !== 1) issues.error('REF_PART_ROOT', file, '/parts', 'Exactly one root part is required');
+-    character.anchors.forEach((a, i) => {
+-      if (!parts.has(a.partId)) issues.error('REF_PART_MISSING', file, `/anchors/${i}/partId`, `Unknown part "${a.partId}"`);
+-    });
+-    for (const [group, entries] of [['poses', character.poses], ['expressions', character.expressions]] as const) {
+-      for (const [name, record] of Object.entries(entries)) {
+-        for (const [partId, value] of Object.entries(record)) {
+-          const part = parts.get(partId);
+-          const pointer = `/${group}/${name}/${partId}`;
+-          if (!part) issues.error('REF_PART_MISSING', file, pointer, `Unknown part "${partId}"`);
+-          else if (typeof value === 'string' && !Object.hasOwn(part.variants, value)) issues.error('REF_VARIANT_MISSING', file, pointer, `Unknown variant "${value}"`);
+-        }
+-      }
+-    }
+-  }
++  characters.forEach((c, i) => checkCharacter(c, manifest.characters[i]!.path, issues, asset));
+ 
+   scenes.forEach((scene, i) => checkScene(scene, manifest.scenes[i]!.path));
+ 
+@@ -216,3 +178,52 @@ export function checkSemantics(docs: PackageDocuments, files: ReadonlyMap<string
+   for (const a of assetIndex.assets) if (!usedAssets.has(a.id)) issues.warn('REF_UNUSED_ASSET', assetFile, '', `Asset "${a.id}" is not used`);
+   for (const c of characters) if (!usedCharacters.has(c.id)) issues.warn('REF_UNUSED_CHARACTER', 'manifest.json', '/characters', `Character "${c.id}" is not used`);
+ }
++
++/** Rig rules of one character. `asset` checks a referenced asset id; the character library uses this too. */
++export function checkCharacter(
++  character: Character, file: string, issues: IssueList,
++  asset: (id: string, types: readonly AssetType[], file: string, pointer: string) => void,
++): void {
++  function unique(items: readonly { id: string }[], file: string, pointer: string): void {
++    const seen = new Set<string>();
++    items.forEach(({ id }, i) => {
++      if (seen.has(id)) issues.error('REF_DUPLICATE_ID', file, `${pointer}/${i}/id`, `Duplicate id "${id}"`);
++      seen.add(id);
++    });
++  }
++  unique(character.parts, file, '/parts');
++  unique(character.anchors, file, '/anchors');
++  const parts = new Map(character.parts.map((p) => [p.id, p]));
++  const drawOrders = new Set<number>();
++  character.parts.forEach((part, i) => {
++    const pointer = `/parts/${i}`;
++    if (drawOrders.has(part.drawOrder)) issues.error('REF_DRAW_ORDER', file, `${pointer}/drawOrder`, 'drawOrder must be unique');
++    drawOrders.add(part.drawOrder);
++    if (part.parentId !== null && !parts.has(part.parentId)) issues.error('REF_PART_MISSING', file, `${pointer}/parentId`, `Unknown part "${part.parentId}"`);
++    if (!Object.hasOwn(part.variants, part.defaultVariant)) issues.error('REF_VARIANT_MISSING', file, `${pointer}/defaultVariant`, 'Unknown variant');
++    for (const [name, id] of Object.entries(part.variants)) asset(id, ['svg'], file, `${pointer}/variants/${name}`);
++    // A chain longer than the part count can only be a cycle.
++    let current = part.parentId;
++    for (let steps = 0; current !== null && parts.has(current); steps++) {
++      if (steps > parts.size) {
++        issues.error('REF_PART_CYCLE', file, `${pointer}/parentId`, 'Part hierarchy has a cycle');
++        break;
++      }
++      current = parts.get(current)!.parentId;
++    }
++  });
++  if (character.parts.filter((p) => p.parentId === null).length !== 1) issues.error('REF_PART_ROOT', file, '/parts', 'Exactly one root part is required');
++  character.anchors.forEach((a, i) => {
++    if (!parts.has(a.partId)) issues.error('REF_PART_MISSING', file, `/anchors/${i}/partId`, `Unknown part "${a.partId}"`);
++  });
++  for (const [group, entries] of [['poses', character.poses], ['expressions', character.expressions]] as const) {
++    for (const [name, record] of Object.entries(entries)) {
++      for (const [partId, value] of Object.entries(record)) {
++        const part = parts.get(partId);
++        const pointer = `/${group}/${name}/${partId}`;
++        if (!part) issues.error('REF_PART_MISSING', file, pointer, `Unknown part "${partId}"`);
++        else if (typeof value === 'string' && !Object.hasOwn(part.variants, value)) issues.error('REF_VARIANT_MISSING', file, pointer, `Unknown variant "${value}"`);
++      }
++    }
++  }
++}
+-- 
+2.43.0
+
