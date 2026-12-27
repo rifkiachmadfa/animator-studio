@@ -87,3 +87,11 @@ type Job = {
 | 3E | `GET /v1/renders/:jobId/output` | `Range` supported | `200`/`206 video/mp4`; `409` if not completed |
 
 `:packageRecordId` replaces the draft's `:packageId`, because a manifest `packageId` repeats across versions. The output route streams the file: local use needs no signed URL.
+
+## Library views (4B, ADR-008)
+Read-only. Both read the stored `package.zip`.
+
+| Method and path | Success |
+|---|---|
+| `GET /v1/packages/:packageRecordId/characters` | `200 { items: CharacterDefinition[] }`, each as in the package (Package 1.0) |
+| `GET /v1/packages/:packageRecordId/assets/:assetId/content` | `200` with the asset bytes and media type; sandboxing `Content-Security-Policy`; `404 NOT_FOUND` for an unknown asset |

@@ -5,12 +5,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Db } from './db/database.js';
 import { ApiError } from './errors.js';
 import { validatePackage } from './package/validate.js';
+import { readZip } from './package/zip.js';
 import { createRenderQueue } from './render/jobs.js';
 import type { DataLayout } from './paths.js';
 
@@ -135,6 +136,22 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
     }
   }
 
+  /** Stored packages never change, so the last two opened are kept: a library page asks for many files. */
+  const opened = new Map<string, Promise<ReadonlyMap<string, Uint8Array>>>();
+  function packageFiles(recordId: string): Promise<ReadonlyMap<string, Uint8Array>> {
+    // Asked every time, so that a deleted package is not served from memory.
+    const record = packageRecord(recordId);
+    let files = opened.get(recordId);
+    if (!files) {
+      const file = join(episodeDir(episode(record.episodeId).projectId, record.episodeId), 'packages', recordId, 'package.zip');
+      files = readFile(file).then(async (zip) => (await readZip(zip)).files);
+      opened.set(recordId, files);
+      files.catch(() => opened.delete(recordId));
+      if (opened.size > 2) opened.delete(opened.keys().next().value!);
+    }
+    return files;
+  }
+
   let importing: Promise<unknown> = Promise.resolve();
 
   return {
@@ -211,6 +228,22 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
     listAssets(packageRecordId: string, query: PageQuery): Page<AssetRecord> {
       packageRecord(packageRecordId);
       return page<AssetRecord>('id, type, path, bytes, sha256, license', 'assets', 'package_record_id = ?', [packageRecordId], 'rowid', query);
+    },
+
+    /** Character definitions of one package, as validated at import. */
+    async listCharacters(recordId: string): Promise<unknown[]> {
+      const files = await packageFiles(recordId);
+      const json = (path: string) => JSON.parse(Buffer.from(files.get(path)!).toString('utf8')) as unknown;
+      const manifest = json('manifest.json') as { characters?: { path: string }[] };
+      return (manifest.characters ?? []).map((c) => json(c.path));
+    },
+    /** The bytes of one indexed asset. The path comes from the database, never from the request. */
+    async readAsset(recordId: string, assetId: string): Promise<{ path: string; data: Buffer }> {
+      const files = await packageFiles(recordId);
+      const row = db.prepare('SELECT path FROM assets WHERE package_record_id = ? AND id = ?').get(recordId, assetId) as { path: string } | undefined;
+      const data = row && files.get(row.path);
+      if (!row || !data) throw notFound('Asset');
+      return { path: row.path, data: Buffer.from(data) };
     },
 
     /** Run at startup, before requests. Never deletes user data: unknown folders are moved. */

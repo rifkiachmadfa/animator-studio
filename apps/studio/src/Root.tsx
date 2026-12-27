@@ -3,7 +3,8 @@ import { useSyncExternalStore } from 'react';
 import { App } from './App.js';
 import { useAuthoring } from './authoring/useAuthoring.js';
 import { DashboardPage } from './pages/DashboardPage.js';
-import { PlaceholderPage } from './pages/PlaceholderPage.js';
+import { AssetsPage } from './library/AssetsPage.js';
+import { CharactersPage } from './library/CharactersPage.js';
 import { ProjectsPage } from './pages/ProjectsPage.js';
 import { ProductionPage } from './production/ProductionPage.js';
 import { AppShell } from './shell/AppShell.js';
@@ -24,8 +25,8 @@ export function Root() {
       {route.page === 'dashboard' && <DashboardPage />}
       {route.page === 'projects' && <ProjectsPage projectId={route.projectId} />}
       {route.page === 'production' && <ProductionPage projectId={route.projectId} episodeId={route.episodeId} />}
-      {route.page === 'characters' && <PlaceholderPage title="Characters" />}
-      {route.page === 'assets' && <PlaceholderPage title="Assets" />}
+      {route.page === 'characters' && <CharactersPage projectId={route.projectId} />}
+      {route.page === 'assets' && <AssetsPage projectId={route.projectId} />}
       {route.page === 'preview' && <App authoring={authoring} />}
     </AppShell>
   );

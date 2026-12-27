@@ -48,7 +48,7 @@ Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md
 
 ## Phase 4 — Studio Production UI
 - [ ] Dashboard and project/episode browser (4A implemented; tests and owner review pending)
-- [ ] Persistent character and asset library
+- [ ] Persistent character and asset library (read-only browsing implemented; managed library awaits ADR-008 approval)
 - [ ] Storyboard and scene editor
 - [ ] Timeline and cue inspector
 - [ ] Render queue and output management

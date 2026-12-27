@@ -5,6 +5,7 @@ export interface Issue { code: string; file: string; message: string }
 export interface PackageRecord {
   id: string; episodeId: string; title: string; packageVersion: number; fps: number; totalFrames: number; warnings: Issue[];
 }
+export interface AssetRecord { id: string; type: 'svg' | 'image' | 'audio' | 'font'; path: string; bytes: number; sha256: string; license: string | null }
 export interface Job {
   id: string; packageRecordId: string; status: 'pending' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
   progress: { stage: string; framesDone: number; framesTotal: number } | null;
