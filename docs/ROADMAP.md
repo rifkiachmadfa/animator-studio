@@ -1,6 +1,6 @@
 # CAS Roadmap
 
-Status updated: 2026-12-27. Phase closure is recorded in [MILESTONE_CLOSURE.md](MILESTONE_CLOSURE.md).
+Status updated: 2026-12-28. Phase closure is recorded in [MILESTONE_CLOSURE.md](MILESTONE_CLOSURE.md).
 
 ## Phase 0 — Foundation
 - [x] Lock Full Studio + 2.5D direction
@@ -55,6 +55,19 @@ Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md
 - [x] Render queue and output management (4E)
 - [x] Phase 4 accepted by owner on 2026-12-27 (see [MILESTONE_CLOSURE.md](MILESTONE_CLOSURE.md) for test limits)
 
+### Phase 4F — Art Direction & Production Continuity
+Plan: [PHASE_4F_PLAN.md](PHASE_4F_PLAN.md).
+
+- [ ] 4F.0 — Discovery, owner decisions and baseline
+- [ ] 4F.1 — Canonical character and asset versioning
+- [ ] 4F.2 — Art direction, references and review
+- [ ] 4F.3 — Deterministic Claude Context Pack
+- [ ] 4F.4 — Safe proposal import
+- [ ] 4F.5 — Episode Library Composition
+- [ ] 4F.6 — Integration, reliability and release
+
+Phase 4F is a planned continuation of the accepted Phase 4, not a reopening of 4A–4E. Its items remain unchecked until implemented and verified.
+
 ## Phase 5 — Optional Distribution & Production Hardening
 - [ ] Optional multi-user authentication and access control
 - [ ] Optional cloud/object storage and deployment
@@ -66,3 +79,4 @@ Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Usage: [LOCAL_USAGE.md](LOCAL_USAGE.md
 - Keep Package 1.0 backward-compatible. Any contract change requires an ADR and owner approval.
 - Preserve deterministic integer-frame evaluation and reproducible rendering.
 - Owner-accepted limitations from earlier milestones are tracked in [MILESTONE_CLOSURE.md](MILESTONE_CLOSURE.md); they are not silently represented as automated test coverage.
+- Phase plans describe intended work, not implemented features; only mark roadmap items complete after verification.
