@@ -1,31 +1,6 @@
 /** Identity, effective configuration, versions and hashes of one package snapshot. */
-import { useEffect, useState, type ReactNode } from 'react';
-import type { ArtDocument } from '../art/shared.js';
-import { request } from '../production/api.js';
+import type { ReactNode } from 'react';
 import type { Snapshot } from './snapshot.js';
-
-/**
- * Approval as it is now, for comparison only: it is not part of the snapshot and
- * changes nothing in it.
- */
-function useCurrentArt(snapshot: Snapshot) {
-  const [current, setCurrent] = useState<{ series?: number; approved: Record<string, number | null> }>({ approved: {} });
-  useEffect(() => {
-    let stale = false;
-    const read = (path: string) => request<ArtDocument>(path).catch(() => undefined);
-    void (async () => {
-      const series = await read(`/art/documents/series?subject=${snapshot.project.id}`);
-      const approved: Record<string, number | null> = {};
-      for (const { libraryId } of snapshot.lock.characters) {
-        const found = await read(`/art/documents/character?subject=${encodeURIComponent(libraryId)}`);
-        if (found) approved[libraryId] = found.content.approvedVersion;
-      }
-      if (!stale) setCurrent({ ...(series ? { series: series.version } : {}), approved });
-    })();
-    return () => void (stale = true);
-  }, [snapshot]);
-  return current;
-}
 
 const Facts = ({ rows }: { rows: [string, ReactNode][] }) => (
   <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1">
@@ -40,13 +15,11 @@ const Facts = ({ rows }: { rows: [string, ReactNode][] }) => (
 const Heading = ({ children }: { children: string }) => <h4 className="pt-2 font-semibold">{children}</h4>;
 
 export function SnapshotView({ snapshot }: { snapshot: Snapshot }) {
-  const { record, episode, project, documents, lock, assets } = snapshot;
+  const { record, episode, project, documents, assets } = snapshot;
   const { manifest, renderProfile: profile, characters, scenes } = documents;
-  const current = useCurrentArt(snapshot);
   const sounds = [...(manifest.audio ?? []), ...scenes.flatMap((s) => s.audio)];
   const soundIds = [...new Set(sounds.map((c) => c.assetId))];
   const asset = (id: string) => assets.find((a) => a.id === id);
-  const design = (id: string) => lock.assets.find((a) => a.assetId === id && a.sha256 === asset(id)?.sha256);
 
   return (
     <div className="space-y-2 text-sm">
@@ -73,19 +46,7 @@ export function SnapshotView({ snapshot }: { snapshot: Snapshot }) {
       <Heading>Characters</Heading>
       {characters.length === 0 && <p className="text-neutral-400">None.</p>}
       <ul className="space-y-1">
-        {characters.map((c) => {
-          const pin = lock.characters.find((l) => l.characterKey === c.id);
-          const approved = pin ? current.approved[pin.libraryId] : undefined;
-          return (
-            <li key={c.id}>
-              {c.name} ({c.id}), design version {c.designVersion}, {c.status}.{' '}
-              {pin ? `Library ${pin.libraryId} version ${pin.version}.` : 'Copy inside the package, not linked to a library version.'}
-              {pin && approved !== undefined && approved !== pin.version && (
-                <span className="text-amber-400"> Approved now: {approved ?? 'none'}. This snapshot keeps version {pin.version}.</span>
-              )}
-            </li>
-          );
-        })}
+        {characters.map((c) => <li key={c.id}>{c.name} ({c.id}), design version {c.designVersion}, {c.status}.</li>)}
       </ul>
 
       <Heading>Audio references</Heading>
@@ -101,14 +62,11 @@ export function SnapshotView({ snapshot }: { snapshot: Snapshot }) {
         <ul className="max-h-60 space-y-1 overflow-auto py-1">
           {assets.map((a) => (
             <li key={a.id} className="break-all">
-              {a.id} ({a.type}{design(a.id) ? `, library ${design(a.id)!.key} version ${design(a.id)!.version}` : ''}) <code className="text-neutral-500">{a.sha256}</code>
+              {a.id} ({a.type}) <code className="text-neutral-500">{a.sha256}</code>
             </li>
           ))}
         </ul>
       </details>
-      <p className="text-neutral-500">
-        Library links are read from the package’s own report. Series Bible version now: {current.series ?? 'unknown'}; the version at render time is not recorded.
-      </p>
       {record.warnings.length > 0 && (
         <details className="text-amber-400">
           <summary className="cursor-pointer">{record.warnings.length} package warnings</summary>

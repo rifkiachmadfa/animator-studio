@@ -2,7 +2,7 @@
 import { useState, type FormEvent } from 'react';
 import { useList } from '../data/useList.js';
 import { post, type Episode, type Project } from '../production/api.js';
-import { episodeRendersHref, productionHref, projectHref, storyboardHref } from '../shell/routes.js';
+import { episodeRendersHref, productionHref, projectHref } from '../shell/routes.js';
 import { Button, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
 import { CreateProjectForm } from './CreateProjectForm.js';
 
@@ -40,8 +40,7 @@ function Episodes({ project }: { project: Project }) {
         {episodes.items.map((e) => (
           <li key={e.id} className="flex items-center justify-between gap-3 py-2 text-sm">
             <span className="min-w-0 truncate">{e.number}. {e.title}</span>
-            <a href={storyboardHref(project.id, e.id)} className={`ml-auto ${linkClass}`} aria-label={`Open storyboard of ${e.title}`}>Storyboard</a>
-            <a href={episodeRendersHref(e.id)} className={linkClass} aria-label={`Open renders of ${e.title}`}>Renders</a>
+            <a href={episodeRendersHref(e.id)} className={`ml-auto ${linkClass}`} aria-label={`Open renders of ${e.title}`}>Renders</a>
             <a href={productionHref(project.id, e.id)} className={linkClass} aria-label={`Open ${e.title} in production`}>Open in production</a>
           </li>
         ))}

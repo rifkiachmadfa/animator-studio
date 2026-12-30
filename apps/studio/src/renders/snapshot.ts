@@ -2,14 +2,13 @@
  * What a render of one stored package will draw, read through existing endpoints.
  * A stored package never changes, so this is also what an earlier job of it drew.
  */
-import type { LibraryLock, PackageDocuments } from '@cas/contracts';
+import type { PackageDocuments } from '@cas/contracts';
 import { useEffect, useState } from 'react';
 import { all, request, type AssetRecord, type Episode, type PackageRecord, type Project } from '../production/api.js';
 
 export interface Source { record: PackageRecord; episode: Episode; project: Project }
 export interface Snapshot extends Source {
   documents: PackageDocuments;
-  lock: LibraryLock;
   assets: AssetRecord[];
 }
 
@@ -46,10 +45,10 @@ export function useSnapshot(recordId: string) {
     void (async () => {
       const [source, content, assets] = await Promise.all([
         loadSource(recordId),
-        request<{ documents: PackageDocuments; lock: LibraryLock }>(`/packages/${recordId}/documents`),
+        request<{ documents: PackageDocuments }>(`/packages/${recordId}/documents`),
         all<AssetRecord>(`/packages/${recordId}/assets`),
       ]);
-      return { ...source, documents: content.documents, lock: content.lock, assets };
+      return { ...source, documents: content.documents, assets };
     })().then(
       (snapshot) => !stale && setState({ id: recordId, snapshot }),
       (e: Error) => !stale && setState({ id: recordId, error: e.message }),

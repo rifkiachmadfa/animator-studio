@@ -20,9 +20,6 @@ Create a project and an episode under **Projects**, choose **Open in production*
 
 After `git pull`, run `pnpm install` and `pnpm build` again.
 
-## Voice-over
-In **Edit storyboard**, open **Scene editor**, pick a scene, and in the Voice-over panel choose an MP3 or 48 kHz PCM WAV, give its license and press **Add voice-over**. Press **Save new version**, then render that version.
-
 ## Acceptance checklist
 1. A new project, episode and import lead to a completed render with a playable MP4 and sound.
 2. Cancel during a render: the job ends as `cancelled`.

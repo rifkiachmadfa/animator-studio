@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useList, usePolling } from '../data/useList.js';
 import { OutputPreview } from '../renders/OutputPreview.js';
 import { ReviewAndRender } from '../renders/ReviewAndRender.js';
-import { episodeRendersHref, jobHref, productionHref, storyboardHref } from '../shell/routes.js';
+import { episodeRendersHref, jobHref, productionHref } from '../shell/routes.js';
 import { Button, Empty, ErrorNotice, fieldClass, JobStatus, linkClass, Loading, Page, Panel } from '../ui/index.js';
 import { importZip, isActive, post, type Episode, type Job, type PackageRecord, type Project } from './api.js';
 
@@ -152,7 +152,6 @@ export function ProductionPage({ projectId, episodeId }: { projectId: string; ep
       </div>
       {episodeId && known && (
         <p className="flex gap-4 text-sm">
-          <a className={linkClass} href={storyboardHref(projectId, episodeId)}>Edit storyboard</a>
           <a className={linkClass} href={episodeRendersHref(episodeId)}>Render history of this episode</a>
         </p>
       )}

@@ -3,7 +3,7 @@
 Berlaku sejak 2026-12-30. Keputusan: [ADR-014](DECISIONS/ADR-014-claude-authored-workflow.md). Centang hanya setelah dibuktikan. Jangan lanjut ke fase berikutnya sebelum fase sekarang disetujui pemilik.
 
 ## Fase 1 — Bersih-bersih kode
-- [ ] 1A: hapus storyboard, timeline, dan revisi paket (UI, API, `compose.ts`)
+- [x] 1A: hapus storyboard, timeline, dan revisi paket (UI, API, `compose.ts`)
 - [ ] 1B: hapus Horror Intelligence, panel caption/voice-over/SFX, dan `apps/authoring-cli`
 - [ ] 1C: pindahkan katalog SFX dan konverter MP3 ke WAV, lalu hapus sisa `packages/authoring` dan file `.patch`
 

@@ -132,15 +132,8 @@ Errors: `422 ART_INVALID`, `409 ART_VERSION_CONFLICT`, `409 ASSET_EXISTS`, `422 
 | `GET /v1/art/proposals/:id`, `GET .../files?path=` | |
 | `POST /v1/art/proposals/:id/items/:ordinal` | `{ decision: approve, reject or revise, comment? }` |
 
-## Storyboard and scene editor (4C, ADR-011 proposed)
+## Package documents and art check
 | Method and path | Request | Success |
 |---|---|---|
-| `GET /v1/packages/:id/documents` | | `200 { documents: { manifest, assetIndex, renderProfile, scenes, characters }, storyboard, lock }` |
-| `POST /v1/packages/:id/revisions` | `{ scenes: { data, transitionIn?, transitionOut? }[], audio, storyboard: { sceneId: { title, description } }, characters: { libraryId, version }[], assets: { id, key, version }[], sounds?: { id, sha256 }[] }`, at most 16 MB | `201 PackageRecord` |
+| `GET /v1/packages/:id/documents` | | `200 { documents: { manifest, assetIndex, renderProfile, scenes, characters } }` |
 | `GET /v1/art/check?projectId&version` plus `characterId` or `assetKey` | | `200 { checks, guidance, references }` |
-
-Errors: `409 REVISION_CONFLICT`, `409 PACKAGE_VERSION_CONFLICT`, `422 SCENE_INVALID`, `422 CHARACTER_NOT_APPROVED`, `422 ASSET_UNAVAILABLE`, `422 PACKAGE_INVALID`.
-
-### Package reports (data model)
-- `reports/storyboard.json`: `{ [sceneId]: { title, description } }`
-- `reports/library-lock.json`: `{ basePackageHash, characters: { characterKey, libraryId, version }[], assets: { assetId, key, version, sha256 }[] }`

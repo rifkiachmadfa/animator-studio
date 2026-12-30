@@ -3,6 +3,7 @@
  * bytes and readable exports. Methods that change both do the file work so that a
  * crash leaves at most a folder without a row, which reconcile() sets aside.
  */
+import type { PackageDocuments } from '@cas/contracts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -232,10 +233,18 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
 
     /** Every entry of a stored package. Callers must not change the bytes. */
     packageFiles,
-    /** The newest revision of one packageId in one episode. */
-    latestRevision(episodeId: string, packageId: string): { id: string; packageVersion: number } {
-      return db.prepare(`SELECT id, package_version AS packageVersion FROM packages
-        WHERE episode_id = ? AND package_id = ? ORDER BY package_version DESC LIMIT 1`).get(episodeId, packageId) as { id: string; packageVersion: number };
+    /** The JSON documents of a stored package, as validated at import. */
+    async documents(recordId: string) {
+      const files = await packageFiles(recordId);
+      const json = (path: string) => JSON.parse(Buffer.from(files.get(path)!).toString('utf8')) as unknown;
+      const manifest = json('manifest.json') as PackageDocuments['manifest'];
+      return {
+        manifest,
+        assetIndex: json(manifest.assetIndex),
+        renderProfile: json(manifest.renderProfile),
+        scenes: manifest.scenes.map((s) => json(s.path)),
+        characters: manifest.characters.map((c) => json(c.path)),
+      };
     },
 
     /** Character definitions of one package, as validated at import. */

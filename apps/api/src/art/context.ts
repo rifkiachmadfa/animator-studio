@@ -164,7 +164,7 @@ export function createContextPack(db: Db, shared: CanonicalLibrary, library: Lib
         packageSchemaVersion: '1.0.0',
         limits: { zipBytes: MAX_ZIP_BYTES, expandedBytes: MAX_EXPANDED_BYTES, entries: MAX_ENTRIES, svgBytes: maxFileBytes('a.svg'), jsonBytes: maxFileBytes('a.json') },
         svg: { elements: [...SVG_ELEMENTS].sort(), attributes: [...SVG_ATTRIBUTES].sort() },
-        note: 'Episode packages must be self-contained. CAS does not yet compose library content into a package (ADR-010).',
+        note: 'Episode packages must be self-contained.',
       }));
 
       files.set('CONTEXT_MANIFEST.json', json({

@@ -10,7 +10,6 @@ import { ProjectsPage } from './pages/ProjectsPage.js';
 import { ProductionPage } from './production/ProductionPage.js';
 import { RendersPage } from './renders/RendersPage.js';
 import { AppShell } from './shell/AppShell.js';
-import { StoryboardPage } from './storyboard/StoryboardPage.js';
 import { parseRoute } from './shell/routes.js';
 
 const subscribe = (notify: () => void) => {
@@ -29,7 +28,6 @@ export function Root() {
       {route.page === 'projects' && <ProjectsPage projectId={route.projectId} />}
       {route.page === 'production' && <ProductionPage projectId={route.projectId} episodeId={route.episodeId} />}
       {route.page === 'renders' && <RendersPage jobId={route.jobId} episodeId={route.episodeId} />}
-      {route.page === 'storyboard' && <StoryboardPage projectId={route.projectId} episodeId={route.episodeId} />}
       {route.page === 'characters' && <CharactersPage id={route.id} projectId={route.projectId} />}
       {route.page === 'assets' && <AssetsPage id={route.id} projectId={route.projectId} />}
       {route.page === 'art' && <ArtPage section={route.section} id={route.id} />}

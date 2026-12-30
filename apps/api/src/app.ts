@@ -3,8 +3,6 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRepl
 import type { Db } from './db/database.js';
 import { errorBody, handleError, type ApiError, registerErrorHandling } from './errors.js';
 import { createLibrary } from './library.js';
-import { createRevisions } from './revisions.js';
-import { registerStoryboard } from './routes/storyboard.js';
 import type { DataLayout } from './paths.js';
 import { registerPackages } from './routes/packages.js';
 import { createRenderQueue } from './render/jobs.js';
@@ -69,7 +67,6 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
     const shared = createCanonicalLibrary(db, layout, library);
     registerCanonicalLibrary(app, shared);
     const design = createDesign(db, shared, library);
-    registerStoryboard(app, createRevisions(db, library, shared, design));
     registerArt(app, {
       check: createStyleCheck(design, shared),
       design,
