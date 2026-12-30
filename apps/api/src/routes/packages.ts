@@ -40,6 +40,8 @@ export function registerPackages(app: FastifyInstance, library: Library): void {
   // Read-only views for the Studio libraries (ADR-008).
   app.get<{ Params: Id }>('/v1/packages/:id/characters', { schema: { params: idParams } },
     async (r) => ({ items: await library.listCharacters(r.params.id) }));
+  app.get<{ Params: Id }>('/v1/packages/:id/documents', { schema: { params: idParams } },
+    async (r) => ({ documents: await library.documents(r.params.id) }));
   app.get<{ Params: Id & { assetId: string } }>('/v1/packages/:id/assets/:assetId/content',
     { schema: { params: object({ id: { type: 'string', maxLength: 64 }, assetId: { type: 'string', maxLength: 200 } }) } },
     async (r, reply) => {

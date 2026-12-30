@@ -15,6 +15,7 @@ import { SafetyError } from '../package/limits.js';
 import { readZip } from '../package/zip.js';
 import type { DataLayout } from '../paths.js';
 import { ASSET_KINDS, PURPOSES, type Design, type SubjectType } from './design.js';
+import { EXPRESSIONS, PARTS } from './identity.js';
 import { checkStyle, type Picture } from './style.js';
 
 type Files = ReadonlyMap<string, Uint8Array>;
@@ -166,6 +167,15 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
     } else if (type === 'new-character') {
       license();
       characterContent();
+      if (out.definition) {
+        const { expressions, parts } = out.definition;
+        const names = object(expressions) ? Object.keys(expressions) : [];
+        const ids = Array.isArray(parts) ? parts.map((p) => (object(p) ? text(p['id']) : '')) : [];
+        const noExpression = EXPRESSIONS.filter((e) => !names.includes(e));
+        const noPart = PARTS.filter((p) => !ids.includes(p));
+        if (noExpression.length > 0) warn('IDENTITY_EXPRESSIONS', `Missing expressions: ${noExpression.join(', ')}`);
+        if (noPart.length > 0) warn('IDENTITY_PARTS', `Missing parts (fine if not visible): ${noPart.join(', ')}`);
+      }
       const key = text(out.definition?.['id']);
       if (key && design.characterByKey(key)) error('DUPLICATE_ASSET', `Character "${key}" already exists. Send a character-change.`);
       references();
@@ -335,6 +345,12 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
     return { proposed, current, references, style };
   }
 
+  /** The owner approving a character approves that design version. */
+  function approveDesign(id: string, version: number): void {
+    const current = design.document('character', id);
+    design.saveDocument('character', id, current.version, { ...current.content, approvedVersion: version });
+  }
+
   /** Copies an approved item into the library. Runs inside one transaction. */
   function apply(projectId: string, item: Item, evaluated: Evaluated, files: Files): void {
     const type = text(item['type']);
@@ -360,13 +376,15 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
       attach('asset', key, record.versions.at(-1)!.version);
     } else if (type === 'new-character') {
       shared.create({ definition: evaluated.definition!, assets: assets(), note: 'Approved proposal', description });
-      attach('character', design.characterByKey(text(evaluated.definition!['id']))!.id, 1);
+      const { id } = design.characterByKey(text(evaluated.definition!['id']))!;
+      attach('character', id, 1);
+      approveDesign(id, 1);
     } else if (type === 'character-change') {
       const current = design.characterByKey(text(item['characterId']))!;
       const { created } = shared.newVersion(current.id, { definition: evaluated.definition!, assets: assets(), note: description });
       if (!created) throw new ApiError(409, 'PROPOSAL_STALE', 'The character is identical to its current version');
-      // The owner still chooses the approved design version in the character standard.
       attach('character', current.id, Number(item['proposedVersion']));
+      approveDesign(current.id, Number(item['proposedVersion']));
     } else if (type === 'reference') {
       const target = item['target'] as Item;
       const kind = text(target['type']) as SubjectType;
@@ -379,6 +397,27 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
 
   return {
     importZip,
+    /** Which project approved which character or asset. The library itself is shared by all projects. */
+    async owners(): Promise<{ projectId: string; key: string }[]> {
+      const approved = db.prepare(`SELECT p.id, p.project_id AS projectId, i.data FROM art_proposal_items i
+        JOIN art_proposals p ON p.id = i.proposal_id WHERE i.status = 'approved' ORDER BY p.id, i.ordinal`).all() as
+        { id: string; projectId: string; data: string }[];
+      const zips = new Map<string, Files>();
+      const out: { projectId: string; key: string }[] = [];
+      for (const row of approved) {
+        const item = JSON.parse(row.data) as Item;
+        let definition = item['definition'];
+        // A definition may be a file of the proposal rather than an inline object.
+        if (typeof definition === 'string') {
+          if (!zips.has(row.id)) zips.set(row.id, await filesOf(row.id));
+          const data = zips.get(row.id)!.get(definition);
+          definition = data && parseStrictJson(data);
+        }
+        const key = text(item['assetId'] ?? item['characterId'] ?? (object(definition) ? definition['id'] : ''));
+        if (key) out.push({ projectId: row.projectId, key });
+      }
+      return out;
+    },
     list(projectId: string) {
       library.getProject(projectId);
       return db.prepare(`SELECT p.id, p.title, p.created_at AS createdAt,
@@ -422,6 +461,20 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
           .run(status, comment, now(), id, ordinal);
       })();
       return this.detail(id);
+    },
+    /** Approves every item still waiting. One that fails stays pending and is reported. */
+    async approveAll(id: string) {
+      header(id);
+      const failures: { ordinal: number; message: string }[] = [];
+      for (const { ordinal } of rows(id).filter((r) => r.status === 'pending')) {
+        try {
+          await this.decide(id, ordinal, 'approve', '');
+        } catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          failures.push({ ordinal, message: [e.message, ...(e.details ?? []).map((d) => `${d.path}: ${d.message}`)].join('; ') });
+        }
+      }
+      return { ...(await this.detail(id)), failures };
     },
   };
 }

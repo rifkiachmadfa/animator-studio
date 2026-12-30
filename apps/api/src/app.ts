@@ -3,8 +3,6 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance, type FastifyRepl
 import type { Db } from './db/database.js';
 import { errorBody, handleError, type ApiError, registerErrorHandling } from './errors.js';
 import { createLibrary } from './library.js';
-import { createRevisions } from './revisions.js';
-import { registerStoryboard } from './routes/storyboard.js';
 import type { DataLayout } from './paths.js';
 import { registerPackages } from './routes/packages.js';
 import { createRenderQueue } from './render/jobs.js';
@@ -16,6 +14,9 @@ import { createContextPack } from './art/context.js';
 import { createDesign } from './art/design.js';
 import { createProposals } from './art/proposals.js';
 import { registerArt } from './routes/art.js';
+import { createPackageCheck } from './episode/check.js';
+import { createEpisodeExport } from './episode/export.js';
+import { registerEpisodes } from './routes/episodes.js';
 import { registerRenders } from './routes/renders.js';
 import { registerHealth } from './routes/health.js';
 import { assertLocal, registerLocalOnly } from './security.js';
@@ -69,12 +70,18 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
     const shared = createCanonicalLibrary(db, layout, library);
     registerCanonicalLibrary(app, shared);
     const design = createDesign(db, shared, library);
-    registerStoryboard(app, createRevisions(db, library, shared, design));
+    const proposals = createProposals(db, layout, shared, library, design);
+    registerEpisodes(app, {
+      library,
+      episodes: createEpisodeExport(db, shared, library, design, proposals),
+      check: createPackageCheck(db, library, design, proposals),
+    });
     registerArt(app, {
+      library,
       check: createStyleCheck(design, shared),
       design,
       context: createContextPack(db, shared, library, design),
-      proposals: createProposals(db, layout, shared, library, design),
+      proposals,
     });
   }
   return app;

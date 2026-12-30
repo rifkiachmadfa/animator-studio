@@ -4,7 +4,7 @@ import { useList, usePolling } from '../data/useList.js';
 import { isActive, request, type Episode, type Job, type PackageRecord, type Project } from '../production/api.js';
 import { jobHref, productionHref, projectHref } from '../shell/routes.js';
 import { Empty, ErrorNotice, JobStatus, linkClass, Loading, Page, Panel } from '../ui/index.js';
-import { CreateProjectForm } from './CreateProjectForm.js';
+import { CreateProjectLink } from './CreateProjectForm.js';
 
 const RECENT = 5;
 interface Source { title: string; href: string }
@@ -72,7 +72,7 @@ export function DashboardPage() {
               </li>
             ))}
           </ul>
-          <CreateProjectForm onCreated={projects.reload} />
+          <CreateProjectLink />
         </Panel>
 
         <Panel title="Recent renders">

@@ -132,15 +132,23 @@ Errors: `422 ART_INVALID`, `409 ART_VERSION_CONFLICT`, `409 ASSET_EXISTS`, `422 
 | `GET /v1/art/proposals/:id`, `GET .../files?path=` | |
 | `POST /v1/art/proposals/:id/items/:ordinal` | `{ decision: approve, reject or revise, comment? }` |
 
-## Storyboard and scene editor (4C, ADR-011 proposed)
+## Package documents and art check
 | Method and path | Request | Success |
 |---|---|---|
-| `GET /v1/packages/:id/documents` | | `200 { documents: { manifest, assetIndex, renderProfile, scenes, characters }, storyboard, lock }` |
-| `POST /v1/packages/:id/revisions` | `{ scenes: { data, transitionIn?, transitionOut? }[], audio, storyboard: { sceneId: { title, description } }, characters: { libraryId, version }[], assets: { id, key, version }[], sounds?: { id, sha256 }[] }`, at most 16 MB | `201 PackageRecord` |
+| `GET /v1/packages/:id/documents` | | `200 { documents: { manifest, assetIndex, renderProfile, scenes, characters } }` |
 | `GET /v1/art/check?projectId&version` plus `characterId` or `assetKey` | | `200 { checks, guidance, references }` |
 
-Errors: `409 REVISION_CONFLICT`, `409 PACKAGE_VERSION_CONFLICT`, `422 SCENE_INVALID`, `422 CHARACTER_NOT_APPROVED`, `422 ASSET_UNAVAILABLE`, `422 PACKAGE_INVALID`.
+## Proyek dan aset (Fase 3)
+- `Project` memiliki `ratio`: `9:16` (default), `16:9`, atau `both`. Diterima oleh `POST` dan `PATCH /v1/projects`.
+- `GET /v1/art/prompt?projectId=&target=characters|world` -> `{ prompt }`.
+- `GET /v1/art/prompt/pack` dengan query yang sama -> ZIP context berisi `PROMPT.md`.
+- `POST /v1/art/proposals/:id/approve-all` -> detail proposal ditambah `failures: { ordinal, message }[]`.
 
-### Package reports (data model)
-- `reports/storyboard.json`: `{ [sceneId]: { title, description } }`
-- `reports/library-lock.json`: `{ basePackageHash, characters: { characterKey, libraryId, version }[], assets: { assetId, key, version, sha256 }[] }`
+## Episode, ekspor, dan pemeriksaan (Fase 4 dan 5)
+- `Episode` memiliki `script` (maks. 20000), `visualNotes` (maks. 8000), dan `hasAudio`. `PATCH /v1/episodes/:id` menerima `script` dan `visualNotes`.
+- `PUT /v1/episodes/:id/audio` (`application/octet-stream`, WAV PCM 48 kHz, maks. 120 MB) -> `Episode`; `422 AUDIO_INVALID`. MP3 dikonversi di Studio.
+- `GET /v1/episodes/:id/audio` -> `audio/wav`.
+- `GET /v1/episodes/:id/prompt` -> `{ prompt }`; `GET /v1/episodes/:id/context` -> ZIP. `422 EPISODE_INCOMPLETE` tanpa naskah atau audio; `422 LIBRARY_ID_CONFLICT` bila dua aset memakai ID sama.
+- ZIP context: `PROMPT.md`, `SERIES_BIBLE.md`, `EPISODE_BRIEF.md`, `audio/narration.wav`, `library/`, `sfx/`, `fonts/`, `example/`, `schemas/`, `PACKAGE_SPEC.md`. Tanpa timestamp dan path lokal.
+- `GET /v1/packages/:id/check` -> `{ ratio, findings: { level: diff|info, code, subject, message }[] }`. Hanya laporan; API tidak menolak render karena perbedaan, Studio yang meminta persetujuan pemilik.
+- Library dipakai bersama semua proyek. Ekspor mengambil karakter dan aset yang disetujui di proyek ini, ditambah yang tidak berasal dari proposal proyek mana pun.

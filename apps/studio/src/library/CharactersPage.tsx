@@ -1,6 +1,6 @@
 /** The shared character library; its detail, creation and package views. */
 import { useState } from 'react';
-import { useArtStatus } from '../art/shared.js';
+import { useArtStatus } from './status.js';
 import { useList } from '../data/useList.js';
 import { post } from '../production/api.js';
 import { buttonClass, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';

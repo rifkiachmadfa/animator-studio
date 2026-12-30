@@ -2,9 +2,9 @@
 import { useState, type FormEvent } from 'react';
 import { useList } from '../data/useList.js';
 import { post, type Episode, type Project } from '../production/api.js';
-import { episodeRendersHref, productionHref, projectHref, storyboardHref } from '../shell/routes.js';
+import { episodeRendersHref, productionHref, projectHref } from '../shell/routes.js';
 import { Button, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
-import { CreateProjectForm } from './CreateProjectForm.js';
+import { CreateProjectLink } from './CreateProjectForm.js';
 
 function Episodes({ project }: { project: Project }) {
   const episodes = useList<Episode>(`/projects/${project.id}/episodes`);
@@ -32,6 +32,10 @@ function Episodes({ project }: { project: Project }) {
 
   return (
     <Panel title={`Episodes of ${project.name}`}>
+      <p className="flex gap-3 text-sm">
+        <a href={`#projects/${project.id}/bible`} className={linkClass}>Series bible dan rasio</a>
+        <a href={`#projects/${project.id}/assets`} className={linkClass}>Aset dari Claude</a>
+      </p>
       {project.description && <p className="text-sm text-neutral-400">{project.description}</p>}
       <ErrorNotice message={episodes.error} onRetry={episodes.reload} />
       {episodes.loading && <Loading />}
@@ -40,9 +44,8 @@ function Episodes({ project }: { project: Project }) {
         {episodes.items.map((e) => (
           <li key={e.id} className="flex items-center justify-between gap-3 py-2 text-sm">
             <span className="min-w-0 truncate">{e.number}. {e.title}</span>
-            <a href={storyboardHref(project.id, e.id)} className={`ml-auto ${linkClass}`} aria-label={`Open storyboard of ${e.title}`}>Storyboard</a>
-            <a href={episodeRendersHref(e.id)} className={linkClass} aria-label={`Open renders of ${e.title}`}>Renders</a>
-            <a href={productionHref(project.id, e.id)} className={linkClass} aria-label={`Open ${e.title} in production`}>Open in production</a>
+            <a href={episodeRendersHref(e.id)} className={`ml-auto ${linkClass}`} aria-label={`Open renders of ${e.title}`}>Renders</a>
+            <a href={productionHref(project.id, e.id)} className={linkClass} aria-label={`Buka episode ${e.title}`}>Buka episode</a>
           </li>
         ))}
       </ul>
@@ -61,10 +64,10 @@ export function ProjectsPage({ projectId }: { projectId: string }) {
   const selected = projects.items.find((p) => p.id === projectId);
 
   return (
-    <Page title="Projects" actions={<CreateProjectForm onCreated={projects.reload} />}>
+    <Page title="Projects" actions={<CreateProjectLink />}>
       <ErrorNotice message={projects.error} onRetry={projects.reload} />
       {projects.loading && <Loading />}
-      {projects.loaded && projects.items.length === 0 && <Empty>No projects yet. Name your first project above.</Empty>}
+      {projects.loaded && projects.items.length === 0 && <Empty>No projects yet. Start with “Proyek baru”.</Empty>}
       {projects.items.length > 0 && (
         <div className="grid items-start gap-5 md:grid-cols-[16rem_1fr]">
           <ul className="space-y-1">

@@ -33,6 +33,9 @@ Imported packages are immutable. Each render records package hash, `schemaVersio
 ## Engine changelog
 No render image exists yet, so there is no image digest to use as `engineVersion`. Until Phase 3 the `@cas/scene-runtime` package version marks changes to the pictures.
 
+### Fase 1 (2026-12-30)
+Authoring panels, `packages/authoring` and `apps/authoring-cli` were removed. The `cas.project.json` format is no longer read. Package 1.0, the validator and the engine are unchanged.
+
 ### scene-runtime 0.2.0 (phase A3)
 Captions are drawn. **Frames change** for every package with captions, including the sample. Frames without a visible caption are not intended to change. A package whose caption font is unusable or lacks a character now fails to mount (`ASSET_INVALID`, `GLYPH_MISSING`); before, it was shown without captions. No schema or validator change.
 

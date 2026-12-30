@@ -24,15 +24,8 @@ export function validateCharacter(data: unknown, assets: ReadonlyMap<string, Ass
   return issues.sorted('error');
 }
 
-/** Schema check of one scene, before code walks an edited scene from a request. */
-export function validateScene(data: unknown): Issue[] {
-  const issues = new IssueList();
-  const validator = validators.scene;
-  if (!validator(data)) {
-    for (const e of validator.errors ?? []) issues.error('SCHEMA_INVALID', 'scene.json', e.instancePath, e.message ?? e.keyword);
-  }
-  return issues.sorted('error');
-}
-
 /** Throws if the bytes are not a WAV that a package would accept. */
 export const checkWav = (bytes: Uint8Array): void => void parseWav(bytes);
+
+/** Length in 48 kHz sample frames. Throws like checkWav. */
+export const wavSamples = (bytes: Uint8Array): number => parseWav(bytes).length;

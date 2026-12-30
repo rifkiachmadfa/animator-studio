@@ -1,6 +1,6 @@
 /** One job: its state from the API, its input snapshot and its video. */
 import { isActive, type Job } from '../production/api.js';
-import { jobHref, productionHref, storyboardHref } from '../shell/routes.js';
+import { jobHref, productionHref } from '../shell/routes.js';
 import { Button, ErrorNotice, JobStatus, linkClass, Loading, Panel } from '../ui/index.js';
 import { hintFor } from './diagnostics.js';
 import { OutputPreview } from './OutputPreview.js';
@@ -70,7 +70,6 @@ export function JobDetail({ job, history, busy, cancel, again }: {
         {snapshot && (
           <>
             <p className="flex flex-wrap gap-3">
-              <a className={linkClass} href={storyboardHref(snapshot.project.id, snapshot.episode.id)}>Edit the episode</a>
               <a className={linkClass} href={productionHref(snapshot.project.id, snapshot.episode.id)}>Episode in Production</a>
             </p>
             <SnapshotView snapshot={snapshot} />

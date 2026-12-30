@@ -3,8 +3,10 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { createStyleCheck } from '../art/check.js';
 import type { ContextPack } from '../art/context.js';
 import { ASSET_KINDS, DOCUMENT_KINDS, PURPOSES, SUBJECT_TYPES, type ArtContent, type Design, type DocumentKind, type SubjectType } from '../art/design.js';
+import { assetPrompt, PROMPT_TARGETS, type PromptTarget } from '../art/prompt.js';
 import type { Decision, Proposals } from '../art/proposals.js';
 import { ApiError } from '../errors.js';
+import type { Library } from '../library.js';
 import { object, pageQuery } from './schemas.js';
 
 const MEDIA_TYPES: Record<string, string> = { svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp', wav: 'audio/wav', woff2: 'font/woff2' };
@@ -19,7 +21,7 @@ const version = { type: 'integer', minimum: 0 };
 const list = { type: 'array', maxItems: 64, items: { type: 'string', maxLength: 64 } };
 const size = { type: ['integer', 'null'], minimum: 1, maximum: 8192 };
 const content = object({
-  sections: { type: 'object', maxProperties: 30, propertyNames: { maxLength: 40 }, additionalProperties: { type: 'string', maxLength: 4000 } },
+  sections: { type: 'object', maxProperties: 80, propertyNames: { maxLength: 40 }, additionalProperties: { type: 'string', maxLength: 4000 } },
   palette: { type: 'array', maxItems: 64, items: { type: 'string', pattern: '^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$' } },
   requiredViews: { type: 'array', maxItems: 13, items: { enum: PURPOSES } },
   requiredParts: list,
@@ -35,6 +37,7 @@ type Subject = { subject?: string };
 type Id = { id: string };
 
 interface Services {
+  library: Library;
   design: Design; context: ContextPack; proposals: Proposals;
   check: ReturnType<typeof createStyleCheck>;
 }
@@ -44,7 +47,7 @@ function sendFile(reply: FastifyReply, extension: string, data: Buffer): Fastify
   return reply.type(MEDIA_TYPES[extension] ?? 'application/octet-stream').send(data);
 }
 
-export function registerArt(app: FastifyInstance, { design, context, proposals, check }: Services): void {
+export function registerArt(app: FastifyInstance, { library, design, context, proposals, check }: Services): void {
   const document = { params: object({ kind: { enum: DOCUMENT_KINDS } }), querystring: object({ subject: id }, []) };
   app.get<{ Params: DocumentParams; Querystring: Subject }>('/v1/art/documents/:kind', { schema: document },
     async (r) => design.document(r.params.kind, r.query.subject ?? ''));
@@ -85,6 +88,20 @@ export function registerArt(app: FastifyInstance, { design, context, proposals, 
     async (r, reply) => reply.type('application/zip')
       .header('content-disposition', 'attachment; filename="claude-context.zip"')
       .send(await context.build(r.query.projectId, r.query.episodeId)));
+
+  const prompt = (projectId: string, target: PromptTarget) => {
+    const project = library.getProject(projectId);
+    return assetPrompt(project, design.document('series', projectId).content, target);
+  };
+  const promptQuery = { querystring: object({ projectId: id, target: { enum: PROMPT_TARGETS } }) };
+  app.get<{ Querystring: { projectId: string; target: PromptTarget } }>('/v1/art/prompt', { schema: promptQuery },
+    async (r) => ({ prompt: prompt(r.query.projectId, r.query.target) }));
+  app.get<{ Querystring: { projectId: string; target: PromptTarget } }>('/v1/art/prompt/pack', { schema: promptQuery },
+    async (r, reply) => reply.type('application/zip')
+      .header('content-disposition', `attachment; filename="prompt-${r.query.target}.zip"`)
+      .send(await context.build(r.query.projectId, undefined, prompt(r.query.projectId, r.query.target), r.query.target === 'characters')));
+  app.post<{ Params: Id }>('/v1/art/proposals/:id/approve-all', { schema: { params: object({ id }) } },
+    async (r) => proposals.approveAll(r.params.id));
 
   // A separate scope, so that only this route accepts a ZIP body.
   app.register(async (scope) => {
