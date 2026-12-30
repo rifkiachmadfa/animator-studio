@@ -1,8 +1,8 @@
 # @cas/audio
 
-WAV reader, cue rules and the deterministic mixer of `docs/PACKAGE_SPEC.md` section 11. Decisions: ADR-004.
+WAV reader, cue rules and the deterministic mixer of `docs/PACKAGE_SPEC.md` section 11.
 
-No dependencies, no DOM, Web Audio, clocks or randomness. It does not play or encode audio; preview is phase A2 and AAC is Phase 3.
+No dependencies, no DOM, Web Audio, clocks or randomness. It does not play or encode audio; preview is in `@cas/scene-runtime` and AAC in the render worker.
 
 ```ts
 import { buildTimeline, createMixer, parseWav } from '@cas/audio';

@@ -1,5 +1,5 @@
 /**
- * The Claude Context Pack (docs/CONTEXT_PACK.md). It holds no timestamps and no local
+ * The Claude Context Pack (docs/API_CONTRACT.md). It holds no timestamps and no local
  * paths: the same stored versions give the same bytes.
  */
 import { createHash } from 'node:crypto';
