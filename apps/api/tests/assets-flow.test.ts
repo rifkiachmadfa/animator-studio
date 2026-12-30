@@ -62,6 +62,22 @@ describe('phase 3: project to approved assets', () => {
       const saved = await app.inject({ method: 'POST', url: `/v1/art/proposals/${background.json().id}/approve-all`, headers });
       expect(saved.json().items[0].status).toBe('approved');
 
+      // Removing an import: approved art stays, and the same ZIP can be imported again.
+      const list = async () => (await get(`/v1/art/proposals?projectId=${project.id}`)).json().items as { id: string }[];
+      const remove = (id: string) => app.inject({ method: 'DELETE', url: `/v1/art/proposals/${id}`, headers });
+      expect((await remove(imported.json().id)).statusCode).toBe(204);
+      expect((await list()).map((p) => p.id)).toEqual([background.json().id]);
+      const again = await app.inject({ method: 'POST', url: `/v1/art/proposals?projectId=${project.id}`, headers: zipHeaders, payload: characterProposal() });
+      expect(again.json().id).toBe(imported.json().id);
+      expect(await list()).toHaveLength(2);
+
+      const waiting = await app.inject({
+        method: 'POST', url: `/v1/art/proposals?projectId=${project.id}`, headers: zipHeaders,
+        payload: proposalZip([{ type: 'new-asset', assetId: 'x', name: 'X', assetKind: 'prop', file: 'x.svg' }], {}),
+      });
+      expect((await remove(waiting.json().id)).statusCode).toBe(204);
+      expect((await get(`/v1/art/proposals/${waiting.json().id}`)).statusCode).toBe(404);
+
       const pack = await app.inject({ url: `/v1/art/prompt/pack?${query}characters`, headers });
       // File names are stored as plain text in a ZIP. The import reader is stricter than the context pack needs.
       expect(pack.rawPayload.includes('claude-context/example-character/definition.json')).toBe(true);

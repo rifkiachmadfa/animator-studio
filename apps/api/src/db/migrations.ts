@@ -228,6 +228,13 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE episodes ADD COLUMN visual_notes TEXT NOT NULL DEFAULT '';
     `,
   },
+  {
+    version: 9,
+    name: 'hidden_proposals',
+    sql: `
+      ALTER TABLE art_proposals ADD COLUMN hidden_at TEXT;
+    `,
+  },
 ];
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');

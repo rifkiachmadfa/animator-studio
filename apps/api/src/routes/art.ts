@@ -119,6 +119,8 @@ export function registerArt(app: FastifyInstance, { library, design, context, pr
     async (r) => ({ items: proposals.list(r.query.projectId), nextCursor: null }));
   app.get<{ Params: Id }>('/v1/art/proposals/:id', { schema: { params: object({ id }) } },
     async (r) => proposals.detail(r.params.id));
+  app.delete<{ Params: Id }>('/v1/art/proposals/:id', { schema: { params: object({ id }) } },
+    async (r, reply) => { proposals.remove(r.params.id); return reply.code(204).send(); });
   app.get<{ Params: Id; Querystring: { path: string } }>('/v1/art/proposals/:id/files',
     { schema: { params: object({ id }), querystring: object({ path: { type: 'string', maxLength: 180 } }) } },
     async (r, reply) => {

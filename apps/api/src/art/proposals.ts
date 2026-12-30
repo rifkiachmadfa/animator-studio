@@ -3,7 +3,7 @@
  * library; only an item the owner approves is copied into it.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseStrictJson, validateCharacter, type AssetType } from '@cas/contracts';
@@ -261,7 +261,11 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
     const proposal = parse(files);
     const zipSha256 = sha(zip);
     const same = db.prepare('SELECT id FROM art_proposals WHERE project_id = ? AND zip_sha256 = ?').pluck().get(projectId, zipSha256) as string | undefined;
-    if (same) return { id: same, created: false };
+    if (same) {
+      // Importing a removed proposal again brings it back.
+      db.prepare('UPDATE art_proposals SET hidden_at = NULL WHERE id = ?').run(same);
+      return { id: same, created: false };
+    }
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const target = join(directory, `${zipSha256}.zip`);
     if (!existsSync(target)) {
@@ -272,7 +276,7 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
     const id = randomUUID();
     const seen = new Set<string>();
     db.transaction(() => {
-      db.prepare('INSERT INTO art_proposals VALUES (?, ?, ?, ?, ?)').run(id, projectId, zipSha256, proposal.title, now());
+      db.prepare('INSERT INTO art_proposals (id, project_id, zip_sha256, title, created_at) VALUES (?, ?, ?, ?, ?)').run(id, projectId, zipSha256, proposal.title, now());
       proposal.items.forEach((item, ordinal) => {
         const evaluated = evaluate(item, files);
         const subject = subjectOf(item, evaluated);
@@ -423,7 +427,23 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
       return db.prepare(`SELECT p.id, p.title, p.created_at AS createdAt,
         SUM(i.status = 'pending') AS pending, SUM(i.status = 'invalid') AS invalid, COUNT(*) AS items
         FROM art_proposals p JOIN art_proposal_items i ON i.proposal_id = p.id
-        WHERE p.project_id = ? GROUP BY p.id ORDER BY p.created_at DESC, p.id`).all(projectId);
+        WHERE p.project_id = ? AND p.hidden_at IS NULL GROUP BY p.id ORDER BY p.created_at DESC, p.id`).all(projectId);
+    },
+    /**
+     * Removes an import from the list. The library is never touched. A proposal with approved items
+     * is only hidden, because those items record which project owns the art (see owners).
+     */
+    remove(id: string): void {
+      const { zipSha256 } = header(id);
+      if (db.prepare("SELECT 1 FROM art_proposal_items WHERE proposal_id = ? AND status = 'approved'").get(id)) {
+        db.prepare('UPDATE art_proposals SET hidden_at = ? WHERE id = ?').run(now(), id);
+        return;
+      }
+      db.prepare('DELETE FROM art_proposals WHERE id = ?').run(id);
+      // The same ZIP may have been imported into another project.
+      if (!db.prepare('SELECT 1 FROM art_proposals WHERE zip_sha256 = ?').get(zipSha256)) {
+        rmSync(join(directory, `${zipSha256}.zip`), { force: true });
+      }
     },
     async detail(id: string) {
       const proposal = header(id);

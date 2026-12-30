@@ -94,6 +94,13 @@ export function ProjectAssets({ projectId }: { projectId: string }) {
   const [selected, setSelected] = useState('');
   const [error, setError] = useState('');
 
+  function remove(id: string, title: string) {
+    if (!window.confirm(`Hapus impor “${title}” dari daftar? Aset yang sudah disetujui tetap ada di library.`)) return;
+    setError('');
+    request<void>(`/art/proposals/${id}`, { method: 'DELETE' })
+      .then(() => { setSelected((s) => (s === id ? '' : s)); proposals.reload(); }, (e: Error) => setError(e.message));
+  }
+
   function upload(file: File) {
     setError('');
     request<Proposal>(`/art/proposals?projectId=${projectId}`, { method: 'POST', headers: { 'content-type': 'application/zip' }, body: file })
@@ -117,6 +124,7 @@ export function ProjectAssets({ projectId }: { projectId: string }) {
             <li key={p.id} className="flex flex-wrap gap-2 text-sm">
               <button type="button" className={linkClass} onClick={() => setSelected(p.id)}>{p.title}</button>
               <span className="text-neutral-500">{p.items} item, {p.pending} menunggu, {p.invalid} bermasalah</span>
+              <button type="button" className="text-red-400 underline" aria-label={`Hapus ${p.title}`} onClick={() => remove(p.id, p.title)}>Hapus</button>
             </li>
           ))}
         </ul>

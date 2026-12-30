@@ -130,6 +130,7 @@ Errors: `422 ART_INVALID`, `409 ART_VERSION_CONFLICT`, `409 ASSET_EXISTS`, `422 
 | `POST /v1/art/proposals?projectId` | ZIP body, `application/zip`, at most 100 MB |
 | `GET /v1/art/proposals?projectId` | |
 | `GET /v1/art/proposals/:id`, `GET .../files?path=` | |
+| `DELETE /v1/art/proposals/:id` | 204; the library is not changed. With approved items the proposal is only hidden |
 | `POST /v1/art/proposals/:id/items/:ordinal` | `{ decision: approve, reject or revise, comment? }` |
 
 ## Package documents and art check
