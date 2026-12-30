@@ -1,6 +1,6 @@
 /** Prompts for Claude, import of its proposal ZIP, and the owner's approval. */
 import { useCallback, useEffect, useState } from 'react';
-import type { Proposal, ProposalItem, ProposalSummary } from '../art/shared.js';
+import type { Proposal, ProposalItem, ProposalSummary } from './types.js';
 import { useList } from '../data/useList.js';
 import { CharacterThumbnail } from '../library/CharacterThumbnail.js';
 import { post, request } from '../production/api.js';

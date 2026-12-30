@@ -137,3 +137,9 @@ Errors: `422 ART_INVALID`, `409 ART_VERSION_CONFLICT`, `409 ASSET_EXISTS`, `422 
 |---|---|---|
 | `GET /v1/packages/:id/documents` | | `200 { documents: { manifest, assetIndex, renderProfile, scenes, characters } }` |
 | `GET /v1/art/check?projectId&version` plus `characterId` or `assetKey` | | `200 { checks, guidance, references }` |
+
+## Proyek dan aset (Fase 3)
+- `Project` memiliki `ratio`: `9:16` (default), `16:9`, atau `both`. Diterima oleh `POST` dan `PATCH /v1/projects`.
+- `GET /v1/art/prompt?projectId=&target=characters|world` -> `{ prompt }`.
+- `GET /v1/art/prompt/pack` dengan query yang sama -> ZIP context berisi `PROMPT.md`.
+- `POST /v1/art/proposals/:id/approve-all` -> detail proposal ditambah `failures: { ordinal, message }[]`.

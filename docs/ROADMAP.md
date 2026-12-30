@@ -18,6 +18,8 @@ Selesai bila: build dan test lulus, dan paket contoh tetap bisa dirender.
 Selesai bila: dua MP4 jadi, dan caption serta audio sinkron menurut pemilik.
 
 ## Fase 3 — Proyek dan aset
+Kode sudah ditulis dan lulus build; belum diuji, jadi belum dicentang.
+
 - [ ] Form proyek: nama, series bible, rasio (9:16, 16:9, keduanya)
 - [ ] Generator prompt karakter, props, dan background
 - [ ] Halaman impor aset dengan "Setujui semua"

@@ -1,5 +1,5 @@
 /** The series bible questions; answers are stored in the project's `series` document. */
-import type { ArtContent, ArtDocument } from '../art/shared.js';
+import type { ArtContent, ArtDocument } from './types.js';
 import { request, send } from '../production/api.js';
 
 export const QUESTIONS: [key: string, label: string, hint: string][] = [

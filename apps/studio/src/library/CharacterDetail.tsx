@@ -1,7 +1,4 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { DocumentEditor } from '../art/DocumentEditor.js';
-import { ReferenceManager } from '../art/ReferenceManager.js';
-import { CHARACTER_SECTIONS } from '../art/shared.js';
 import { useList } from '../data/useList.js';
 import { post, request, send, type Episode, type Project } from '../production/api.js';
 import { Button, Empty, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
@@ -68,7 +65,6 @@ function Loaded({ record, act, reload }: { record: CharacterRecord; act: Act; re
   const version = record.versions.find((v) => v.version === shown) ?? record.versions.at(-1)!;
   const { definition } = version;
   const names = (items?: Record<string, unknown>): [string, string][] => [['', 'Default'], ...Object.keys(items ?? {}).map((n): [string, string] => [n, n])];
-  const setReferences = (references: string[]) => act(() => send<CharacterRecord>('PATCH', `/library/characters/${record.id}`, { references }));
 
   function saveIdentity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -113,16 +109,6 @@ function Loaded({ record, act, reload }: { record: CharacterRecord; act: Act; re
             <input name="tags" aria-label="Tags" defaultValue={record.tags.join(', ')} placeholder="Tags, separated by commas" className={`${fieldClass} w-full`} />
             <Button type="submit">Save details</Button>
           </form>
-        </Panel>
-
-        <Panel title="Visual references">
-          <ReferenceManager subjectType="character" subjectId={record.id} versions={record.versions.map((v) => v.version)}
-            legacy={record.references} onRemoveLegacy={(sha) => setReferences(record.references.filter((r) => r !== sha))} />
-        </Panel>
-
-        <Panel title="Design standard">
-          <DocumentEditor kind="character" subject={record.id} sections={CHARACTER_SECTIONS}
-            fields={['palette', 'requiredViews', 'requiredParts', 'size']} versions={record.versions.map((v) => v.version)} />
         </Panel>
 
         <EpisodeUse record={record} act={act} reload={reload} />

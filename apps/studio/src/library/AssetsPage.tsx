@@ -1,6 +1,6 @@
 /** The shared asset library: upload, preview, describe, search. */
 import { useState, type FormEvent } from 'react';
-import { useArtStatus } from '../art/shared.js';
+import { useArtStatus } from './status.js';
 import { useList } from '../data/useList.js';
 import { request, send } from '../production/api.js';
 import { Button, buttonClass, Empty, ErrorNotice, fieldClass, Loading, Page, Panel } from '../ui/index.js';
@@ -93,7 +93,6 @@ function AssetLibrary() {
   const shown = assets.items.filter((a) => (!category || a.category === category) && (!type || a.type === type) && matches(search, a.name, ...a.tags));
   return (
     <Page title="Assets" actions={<div className="flex flex-wrap gap-2">
-      <a href="#art/assets" className={buttonClass}>Design assets</a>
       <a href="#assets/from" className={buttonClass}>Add from a package</a>
     </div>}>
       <Upload onDone={assets.reload} />

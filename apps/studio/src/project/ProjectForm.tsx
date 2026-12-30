@@ -1,6 +1,6 @@
 /** New project, or editing its name, ratio and series bible. */
 import { useEffect, useState, type FormEvent } from 'react';
-import type { ArtDocument } from '../art/shared.js';
+import type { ArtDocument } from './types.js';
 import { post, request, send, type Project } from '../production/api.js';
 import { projectHref } from '../shell/routes.js';
 import { Button, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';

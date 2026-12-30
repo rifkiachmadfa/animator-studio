@@ -8,12 +8,11 @@ const ICONS: Record<Route['page'], string> = {
   assets: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
   production: 'M4 5h16v14H4zM10 9l5 3-5 3z',
   renders: 'M4 6h16M4 12h16M4 18h10',
-  art: 'M12 3a9 9 0 1 0 0 18c2 0 1-3 3-3h3a3 3 0 0 0 3-3c0-7-4-12-9-12zM7 11h.01M10 7h.01M15 7h.01',
   preview: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
 };
 
 const MAIN = [
-  ['dashboard', 'Dashboard'], ['projects', 'Projects'], ['characters', 'Characters'], ['assets', 'Assets'], ['art', 'Art Direction'], ['production', 'Production'], ['renders', 'Renders'],
+  ['dashboard', 'Dashboard'], ['projects', 'Projects'], ['characters', 'Characters'], ['assets', 'Assets'], ['production', 'Production'], ['renders', 'Renders'],
 ] as const;
 
 function Item({ page, label, current }: { page: Route['page']; label: string; current: Route['page'] }) {
