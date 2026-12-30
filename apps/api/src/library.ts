@@ -18,7 +18,10 @@ import type { DataLayout } from './paths.js';
 
 export type Ratio = '9:16' | '16:9' | 'both';
 export interface Project { id: string; name: string; description: string; ratio: Ratio; createdAt: string; updatedAt: string }
-export interface Episode { id: string; projectId: string; number: number; title: string; description: string; createdAt: string; updatedAt: string }
+export interface Episode {
+  id: string; projectId: string; number: number; title: string; description: string; script: string; visualNotes: string;
+  hasAudio: boolean; createdAt: string; updatedAt: string;
+}
 export interface PackageRecord {
   id: string; episodeId: string; packageId: string; packageVersion: number; packageHash: string;
   validatorVersion: string; title: string; fps: number; totalFrames: number; warnings: unknown[]; createdAt: string;
@@ -28,7 +31,7 @@ export interface Page<T> { items: T[]; nextCursor: string | null }
 export interface PageQuery { limit?: string; cursor?: string }
 
 const PROJECT = 'id, name, description, ratio, created_at AS createdAt, updated_at AS updatedAt';
-const EPISODE = 'id, project_id AS projectId, number, title, description, created_at AS createdAt, updated_at AS updatedAt';
+const EPISODE = 'id, project_id AS projectId, number, title, description, script, visual_notes AS visualNotes, created_at AS createdAt, updated_at AS updatedAt';
 const PACKAGE = `id, episode_id AS episodeId, package_id AS packageId, package_version AS packageVersion, package_hash AS packageHash,
   validator_version AS validatorVersion, title, fps, total_frames AS totalFrames, warnings, created_at AS createdAt`;
 
@@ -42,6 +45,8 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
   const projectDir = (id: string) => join(layout.projects, id);
   const episodeDir = (projectId: string, id: string) => join(projectDir(projectId), 'episodes', id);
   const now = () => new Date().toISOString();
+  const audioFile = (projectId: string, id: string) => join(episodeDir(projectId, id), 'narration.wav');
+  const toEpisode = (row: Omit<Episode, 'hasAudio'>): Episode => ({ ...row, hasAudio: existsSync(audioFile(row.projectId, row.id)) });
   const renders = createRenderQueue(db, layout);
   /** A worker may be reading the package or writing next to it. */
   const assertNotRendering = (where: Parameters<typeof renders.hasRunning>[0]) => {
@@ -82,7 +87,7 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
   const episode = (id: string): Episode => {
     const row = db.prepare(`SELECT ${EPISODE} FROM episodes WHERE id = ?`).get(id) as Episode | undefined;
     if (!row) throw notFound('Episode');
-    return row;
+    return toEpisode(row);
   };
   const packageRecord = (id: string): PackageRecord => {
     const row = db.prepare(`SELECT ${PACKAGE} FROM packages WHERE id = ?`).get(id) as PackageRow | undefined;
@@ -159,7 +164,7 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
   return {
     listProjects: (query: PageQuery) => page<Project>(PROJECT, 'projects', '1', [], 'rowid', query),
     getProject(id: string): Project & { episodes: Episode[] } {
-      return { ...project(id), episodes: db.prepare(`SELECT ${EPISODE} FROM episodes WHERE project_id = ? ORDER BY number`).all(id) as Episode[] };
+      return { ...project(id), episodes: (db.prepare(`SELECT ${EPISODE} FROM episodes WHERE project_id = ? ORDER BY number`).all(id) as Episode[]).map(toEpisode) };
     },
     createProject(input: { name: string; description?: string; ratio?: Ratio }): Project {
       const id = randomUUID();
@@ -187,7 +192,8 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
 
     listEpisodes(projectId: string, query: PageQuery): Page<Episode> {
       project(projectId);
-      return page<Episode>(EPISODE, 'episodes', 'project_id = ?', [projectId], 'number', query);
+      const result = page<Episode>(EPISODE, 'episodes', 'project_id = ?', [projectId], 'number', query);
+      return { ...result, items: result.items.map(toEpisode) };
     },
     getEpisode: episode,
     createEpisode(projectId: string, input: { number: number; title: string; description?: string }): Episode {
@@ -195,16 +201,17 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
       assertNumberFree(projectId, input.number);
       const id = randomUUID();
       const at = now();
-      db.prepare('INSERT INTO episodes VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, projectId, input.number, input.title, input.description ?? '', at, at);
+      db.prepare('INSERT INTO episodes (id, project_id, number, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, projectId, input.number, input.title, input.description ?? '', at, at);
       const created = episode(id);
       exportEpisode(created);
       return created;
     },
-    updateEpisode(id: string, input: { number?: number; title?: string; description?: string }): Episode {
+    updateEpisode(id: string, input: { number?: number; title?: string; description?: string; script?: string; visualNotes?: string }): Episode {
       const current = episode(id);
       if (input.number !== undefined) assertNumberFree(current.projectId, input.number, id);
-      db.prepare('UPDATE episodes SET number = ?, title = ?, description = ?, updated_at = ? WHERE id = ?')
-        .run(input.number ?? current.number, input.title ?? current.title, input.description ?? current.description, now(), id);
+      db.prepare('UPDATE episodes SET number = ?, title = ?, description = ?, script = ?, visual_notes = ?, updated_at = ? WHERE id = ?')
+        .run(input.number ?? current.number, input.title ?? current.title, input.description ?? current.description,
+          input.script ?? current.script, input.visualNotes ?? current.visualNotes, now(), id);
       const updated = episode(id);
       exportEpisode(updated);
       return updated;
@@ -214,6 +221,23 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
       assertNotRendering({ episodeId: id });
       db.prepare('DELETE FROM episodes WHERE id = ?').run(id);
       rmSync(episodeDir(current.projectId, id), { recursive: true, force: true, maxRetries: 3 });
+    },
+
+    /** The caller has checked that the bytes are an accepted WAV. */
+    setEpisodeAudio(id: string, wav: Buffer): Episode {
+      const current = episode(id);
+      const temporary = join(layout.temp, randomUUID());
+      writeFileSync(temporary, wav, { flush: true });
+      renameSync(temporary, audioFile(current.projectId, id));
+      db.prepare('UPDATE episodes SET updated_at = ? WHERE id = ?').run(now(), id);
+      const updated = episode(id);
+      exportEpisode(updated);
+      return updated;
+    },
+    async readEpisodeAudio(id: string): Promise<Buffer> {
+      const current = episode(id);
+      if (!current.hasAudio) throw notFound('Episode audio');
+      return readFile(audioFile(current.projectId, id));
     },
 
     /** One import at a time, to bound memory use. */

@@ -1,6 +1,8 @@
 /** Client of the local API (docs/API_CONTRACT.md), reached through the Vite proxy. */
 export interface Project { ratio: '9:16' | '16:9' | 'both'; id: string; name: string; description: string; createdAt: string; updatedAt: string }
-export interface Episode { id: string; projectId: string; number: number; title: string }
+export interface Episode { id: string; projectId: string; number: number; title: string; script: string; visualNotes: string; hasAudio: boolean; updatedAt: string }
+export interface Finding { level: 'diff' | 'info'; code: string; subject: string; message: string }
+export interface PackageCheck { ratio: '9:16' | '16:9' | null; findings: Finding[] }
 export interface Issue { code: string; file: string; message: string }
 export interface PackageRecord {
   id: string; episodeId: string; title: string; packageVersion: number; fps: number; totalFrames: number; warnings: Issue[];
@@ -35,10 +37,20 @@ export const post = <T>(path: string, body?: unknown) => request<T>(path, body =
   ? { method: 'POST' }
   : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-export const importZip = (episodeId: string, file: File) => request<PackageRecord>(
-  `/packages/import?episodeId=${encodeURIComponent(episodeId)}`,
-  { method: 'POST', headers: { 'content-type': 'application/zip' }, body: file },
-);
+/** A refused package is reported in full, in words that can be pasted back to Claude. */
+export async function importZip(episodeId: string, file: File): Promise<PackageRecord> {
+  const response = await fetch(`/v1/packages/import?episodeId=${encodeURIComponent(episodeId)}`,
+    { method: 'POST', headers: { 'content-type': 'application/zip' }, body: file }).catch(() => null);
+  const body = await response?.json().catch(() => null) as (PackageRecord & {
+    error?: { code: string; message: string };
+    report?: { errors: { code: string; file: string; pointer: string; message: string }[] };
+  }) | null | undefined;
+  if (response?.ok && body) return body;
+  if (!body?.error) throw new Error('Tidak bisa menghubungi API CAS. Apakah sudah berjalan?');
+  const issues = body.report?.errors.map((e) => `- ${e.code} ${e.file}${e.pointer}: ${e.message}`)
+    ?? [`- ${body.error.code}: ${body.error.message}`];
+  throw new Error([`CAS menolak paket "${file.name}". Perbaiki lalu kirim ulang ZIP-nya:`, ...issues].join('\n'));
+}
 
 /** Follows the cursor to the end of a list. */
 export async function all<T>(path: string): Promise<T[]> {

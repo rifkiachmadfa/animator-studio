@@ -26,3 +26,6 @@ export function validateCharacter(data: unknown, assets: ReadonlyMap<string, Ass
 
 /** Throws if the bytes are not a WAV that a package would accept. */
 export const checkWav = (bytes: Uint8Array): void => void parseWav(bytes);
+
+/** Length in 48 kHz sample frames. Throws like checkWav. */
+export const wavSamples = (bytes: Uint8Array): number => parseWav(bytes).length;

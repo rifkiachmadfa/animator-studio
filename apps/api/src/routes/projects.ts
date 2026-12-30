@@ -8,7 +8,9 @@ const number = { type: 'integer', minimum: 1, maximum: 9999 };
 
 const ratio = { type: 'string', enum: ['9:16', '16:9', 'both'] };
 const project = { id: string, name: string, description: string, ratio: string, createdAt: string, updatedAt: string };
-const episode = { id: string, projectId: string, number: integer, title: string, description: string, createdAt: string, updatedAt: string };
+const episode = { id: string, projectId: string, number: integer, title: string, description: string, script: string, visualNotes: string, hasAudio: { type: 'boolean' }, createdAt: string, updatedAt: string };
+const script = { type: 'string', maxLength: 20000 };
+const visualNotes = { type: 'string', maxLength: 8000 };
 
 type Id = { id: string };
 
@@ -35,8 +37,8 @@ export function registerProjects(app: FastifyInstance, library: Library): void {
     async (r, reply) => reply.code(201).send(library.createEpisode(r.params.id, r.body)));
   app.get<{ Params: Id }>('/v1/episodes/:id', { schema: { params: idParams, response: { 200: object(episode) } } },
     async (r) => library.getEpisode(r.params.id));
-  app.patch<{ Params: Id; Body: { number?: number; title?: string; description?: string } }>('/v1/episodes/:id',
-    { schema: { params: idParams, body: object({ number, title: name, description }, [], { minProperties: 1 }), response: { 200: object(episode) } } },
+  app.patch<{ Params: Id; Body: { number?: number; title?: string; description?: string; script?: string; visualNotes?: string } }>('/v1/episodes/:id',
+    { schema: { params: idParams, body: object({ number, title: name, description, script, visualNotes }, [], { minProperties: 1 }), response: { 200: object(episode) } } },
     async (r) => library.updateEpisode(r.params.id, r.body));
   app.delete<{ Params: Id }>('/v1/episodes/:id', { schema: { params: idParams } },
     async (r, reply) => { library.deleteEpisode(r.params.id); return reply.code(204).send(); });

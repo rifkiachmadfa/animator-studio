@@ -14,6 +14,9 @@ import { createContextPack } from './art/context.js';
 import { createDesign } from './art/design.js';
 import { createProposals } from './art/proposals.js';
 import { registerArt } from './routes/art.js';
+import { createPackageCheck } from './episode/check.js';
+import { createEpisodeExport } from './episode/export.js';
+import { registerEpisodes } from './routes/episodes.js';
 import { registerRenders } from './routes/renders.js';
 import { registerHealth } from './routes/health.js';
 import { assertLocal, registerLocalOnly } from './security.js';
@@ -67,12 +70,18 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
     const shared = createCanonicalLibrary(db, layout, library);
     registerCanonicalLibrary(app, shared);
     const design = createDesign(db, shared, library);
+    const proposals = createProposals(db, layout, shared, library, design);
+    registerEpisodes(app, {
+      library,
+      episodes: createEpisodeExport(db, shared, library, design, proposals),
+      check: createPackageCheck(db, library, design, proposals),
+    });
     registerArt(app, {
       library,
       check: createStyleCheck(design, shared),
       design,
       context: createContextPack(db, shared, library, design),
-      proposals: createProposals(db, layout, shared, library, design),
+      proposals,
     });
   }
   return app;

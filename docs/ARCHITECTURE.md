@@ -19,7 +19,7 @@ Keputusan: [ADR-014](DECISIONS/ADR-014-claude-authored-workflow.md). Urutan kerj
 | `packages/audio` | Pembaca WAV, mixer deterministik, katalog SFX |
 | `production/sfx-library` | Sound effect berlisensi |
 
-`apps/studio/src/audio/convert.ts` (MP3 ke WAV PCM 48 kHz) disimpan untuk form episode (Fase 4) dan belum dipakai UI.
+Audio episode disimpan sebagai `narration.wav` di folder episode; Studio mengonversi MP3 dan WAV non-48 kHz (`apps/studio/src/audio/convert.ts`). `apps/api/src/episode` menyusun ZIP context dan membandingkan paket impor dengan library.
 
 ## Di luar cakupan
 Editor animasi, 3D penuh, kolaborasi multi-user, cloud, autentikasi, dan menjalankan kode dari paket.

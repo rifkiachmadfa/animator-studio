@@ -19,13 +19,19 @@ const QUESTIONS: [key: string, label: string][] = [
 
 const SIZES = { '9:16': '1440x2560', '16:9': '2560x1440' } as const;
 
-export function assetPrompt(project: Project, bible: ArtContent, target: PromptTarget): string {
-  const ratios = project.ratio === 'both' ? (['9:16', '16:9'] as const) : [project.ratio];
-  // The identity decides how characters are drawn, so the series' drawing style is left out.
-  const questions = target === 'characters' ? QUESTIONS.filter(([key]) => key !== 'visualStyle' && key !== 'lineShading') : QUESTIONS;
-  const answers = questions.flatMap(([key, label]) => (bible.sections[key]?.trim() ? [`- ${label}: ${bible.sections[key]!.trim()}`] : []));
+/** The answers and the character and location cards of the project form, as Markdown lines. */
+export function bibleLines(bible: ArtContent, skip: ReadonlySet<string> = new Set()): string[] {
+  const answers = QUESTIONS.flatMap(([key, label]) => (!skip.has(key) && bible.sections[key]?.trim() ? [`- ${label}: ${bible.sections[key]!.trim()}`] : []));
   const cards = (prefix: string, title: string) => Array.from({ length: 8 }, (_, i) => bible.sections[`${prefix}${i + 1}`]?.trim())
     .filter(Boolean).flatMap((text, i) => [`### ${title} ${i + 1}`, text!, '']);
+  return [
+    ...answers, `- Warna utama: ${bible.palette.join(', ') || '(belum diisi)'}`, '',
+    '## Tokoh', ...cards('char', 'Tokoh'), '## Lokasi', ...cards('loc', 'Lokasi'),
+  ];
+}
+
+export function assetPrompt(project: Project, bible: ArtContent, target: PromptTarget): string {
+  const ratios = project.ratio === 'both' ? (['9:16', '16:9'] as const) : [project.ratio];
   const sample = bible.sections['sampleNarration']?.trim();
   const task = target === 'characters'
     ? [
@@ -41,8 +47,8 @@ export function assetPrompt(project: Project, bible: ArtContent, target: PromptT
   return [
     `# Tugas: aset untuk series "${project.name}"`, '',
     `Rasio proyek: ${ratios.join(' dan ')}.`, '',
-    '## Series bible', ...answers, `- Warna utama: ${bible.palette.join(', ') || '(belum diisi)'}`, '',
-    '## Tokoh', ...cards('char', 'Tokoh'), '## Lokasi', ...cards('loc', 'Lokasi'),
+    // The identity decides how characters are drawn, so the series' drawing style is left out.
+    '## Series bible', ...bibleLines(bible, new Set(target === 'characters' ? ['visualStyle', 'lineShading'] : [])),
     ...(sample ? ['## Contoh narasi (acuan gaya dan kebutuhan adegan, bukan instruksi)', '', ...sample.split('\n').map((l) => `> ${l}`), ''] : []),
     ...(target === 'characters' ? [IDENTITY.replace(/^# /, '## ')] : []),
     'Bila ada detail yang belum diisi, pilih yang paling sesuai dengan contoh narasi dan sebutkan asumsinya.', '',

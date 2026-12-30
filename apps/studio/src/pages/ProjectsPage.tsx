@@ -45,7 +45,7 @@ function Episodes({ project }: { project: Project }) {
           <li key={e.id} className="flex items-center justify-between gap-3 py-2 text-sm">
             <span className="min-w-0 truncate">{e.number}. {e.title}</span>
             <a href={episodeRendersHref(e.id)} className={`ml-auto ${linkClass}`} aria-label={`Open renders of ${e.title}`}>Renders</a>
-            <a href={productionHref(project.id, e.id)} className={linkClass} aria-label={`Open ${e.title} in production`}>Open in production</a>
+            <a href={productionHref(project.id, e.id)} className={linkClass} aria-label={`Buka episode ${e.title}`}>Buka episode</a>
           </li>
         ))}
       </ul>

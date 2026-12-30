@@ -397,6 +397,27 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
 
   return {
     importZip,
+    /** Which project approved which character or asset. The library itself is shared by all projects. */
+    async owners(): Promise<{ projectId: string; key: string }[]> {
+      const approved = db.prepare(`SELECT p.id, p.project_id AS projectId, i.data FROM art_proposal_items i
+        JOIN art_proposals p ON p.id = i.proposal_id WHERE i.status = 'approved' ORDER BY p.id, i.ordinal`).all() as
+        { id: string; projectId: string; data: string }[];
+      const zips = new Map<string, Files>();
+      const out: { projectId: string; key: string }[] = [];
+      for (const row of approved) {
+        const item = JSON.parse(row.data) as Item;
+        let definition = item['definition'];
+        // A definition may be a file of the proposal rather than an inline object.
+        if (typeof definition === 'string') {
+          if (!zips.has(row.id)) zips.set(row.id, await filesOf(row.id));
+          const data = zips.get(row.id)!.get(definition);
+          definition = data && parseStrictJson(data);
+        }
+        const key = text(item['assetId'] ?? item['characterId'] ?? (object(definition) ? definition['id'] : ''));
+        if (key) out.push({ projectId: row.projectId, key });
+      }
+      return out;
+    },
     list(projectId: string) {
       library.getProject(projectId);
       return db.prepare(`SELECT p.id, p.title, p.created_at AS createdAt,

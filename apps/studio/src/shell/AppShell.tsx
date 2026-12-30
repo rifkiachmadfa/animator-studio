@@ -12,7 +12,7 @@ const ICONS: Record<Route['page'], string> = {
 };
 
 const MAIN = [
-  ['dashboard', 'Dashboard'], ['projects', 'Projects'], ['characters', 'Characters'], ['assets', 'Assets'], ['production', 'Production'], ['renders', 'Renders'],
+  ['dashboard', 'Dashboard'], ['projects', 'Projects'], ['characters', 'Characters'], ['assets', 'Assets'], ['production', 'Episode'], ['renders', 'Renders'],
 ] as const;
 
 function Item({ page, label, current }: { page: Route['page']; label: string; current: Route['page'] }) {

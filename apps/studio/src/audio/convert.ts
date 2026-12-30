@@ -3,7 +3,7 @@
  * section 11). MP3 is decoded and resampled by the browser; anything else is passed on
  * unchanged, so the WAV reader still accepts or rejects it.
  */
-import { MAX_SOURCE_SAMPLES, SAMPLE_RATE } from '@cas/audio';
+import { MAX_SOURCE_SAMPLES, MAX_WAV_BYTES, parseWav, SAMPLE_RATE, WavError } from '@cas/audio';
 
 /** 10 minutes at 320 kbit/s is about 24 MB. Bounds the memory that decoding can take. */
 export const MAX_MP3_BYTES = 25 * 1_048_576;
@@ -51,18 +51,33 @@ export function encodeWav(channels: readonly Float32Array[]): Uint8Array {
 export async function toVoiceWav(bytes: Uint8Array): Promise<{ bytes: Uint8Array; converted: boolean }> {
   if (!isMp3(bytes)) return { bytes, converted: false };
   if (bytes.byteLength > MAX_MP3_BYTES) throw new Error('The MP3 file is larger than 25 MB.');
+  return { bytes: await decodeToWav(bytes), converted: true };
+}
 
+/** The episode form also accepts a WAV in another format, such as 44.1 kHz or 32-bit float. */
+export async function toEpisodeWav(bytes: Uint8Array): Promise<Uint8Array> {
+  if (isMp3(bytes)) return (await toVoiceWav(bytes)).bytes;
+  try {
+    parseWav(bytes);
+    return bytes;
+  } catch (e) {
+    if (!(e instanceof WavError) || e.code !== 'ASSET_WAV_FORMAT' || bytes.byteLength > MAX_WAV_BYTES) throw e;
+    return decodeToWav(bytes);
+  }
+}
+
+async function decodeToWav(bytes: Uint8Array): Promise<Uint8Array> {
   // decodeAudioData resamples to the context's rate. It detaches its input, hence the copy.
   const context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   let audio: AudioBuffer;
   try {
     audio = await context.decodeAudioData(new Uint8Array(bytes).buffer);
   } catch {
-    throw new Error('This MP3 file could not be decoded. Export it again and retry.');
+    throw new Error('This audio file could not be decoded. Export it again and retry.');
   }
   if (audio.length > MAX_SOURCE_SAMPLES) throw new Error('The recording is longer than 10 minutes.');
   if (audio.numberOfChannels > 2) throw new Error('Only mono and stereo recordings are accepted.');
 
   const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
-  return { bytes: encodeWav(channels), converted: true };
+  return encodeWav(channels);
 }

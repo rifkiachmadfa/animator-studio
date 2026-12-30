@@ -28,6 +28,8 @@ Diuji 2026-12-30 lewat test API (`apps/api/tests/assets-flow.test.ts`) dan sekal
 Selesai bila: proyek baru sampai punya aset tersimpan tanpa menu lama.
 
 ## Fase 4 — Episode dan ekspor
+Kode sudah ditulis 2026-12-30 atas permintaan pemilik, tanpa test. Hanya `pnpm build`, `pnpm typecheck`, dan API menyala yang dicek. Belum dicentang sampai dibuktikan.
+
 - [ ] Form episode: judul, naskah/caption, audio, catatan visual
 - [ ] Generator prompt scene
 - [ ] Ekspor ZIP context mengikuti format yang terbukti di Fase 2
@@ -35,6 +37,8 @@ Selesai bila: proyek baru sampai punya aset tersimpan tanpa menu lama.
 Selesai bila: ZIP ekspor bisa dipakai Claude tanpa tambahan manual.
 
 ## Fase 5 — Impor dan render
+Kode sudah ditulis 2026-12-30, dengan status yang sama seperti Fase 4: belum diuji dan belum disetujui.
+
 - [ ] Impor paket lengkap dari Claude
 - [ ] Pemeriksaan hash karakter dan aset terhadap library
 - [ ] Preview paket

@@ -2,7 +2,7 @@
 
 Aplikasi lokal untuk satu pemilik: kumpulkan data series dan episode, minta Claude membuat paket produksi, lalu validasi, preview, dan render menjadi MP4.
 
-Alur yang dituju ada di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); yang sudah dan belum dibuat ada di [docs/ROADMAP.md](docs/ROADMAP.md). Wizard proyek dan impor aset sudah ada tetapi belum diuji; ekspor context episode **belum** dibuat.
+Alur yang dituju ada di [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); yang sudah dan belum dibuat ada di [docs/ROADMAP.md](docs/ROADMAP.md). Alur penuh dari form proyek sampai render sudah ditulis; ekspor context episode dan pemeriksaan impor **belum diuji**.
 
 ## Jalankan
 Butuh Node.js 22.13+, pnpm 10, dan FFmpeg dengan `libx264`. Lengkapnya di [docs/LOCAL_USAGE.md](docs/LOCAL_USAGE.md).
