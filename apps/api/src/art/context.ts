@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { CanonicalLibrary } from '../canonical.js';
 import type { Db } from '../db/database.js';
+import { projectKeys } from '../episode/material.js';
 import { ApiError } from '../errors.js';
 import type { Library } from '../library.js';
 import { MAX_ENTRIES, MAX_EXPANDED_BYTES, MAX_ZIP_BYTES, maxFileBytes } from '../package/limits.js';
@@ -15,6 +16,7 @@ import { SVG_ATTRIBUTES, SVG_ELEMENTS } from '../package/svg.js';
 import { findRepositoryRoot } from '../paths.js';
 import { ASSET_KINDS, type ArtContent, type Design, type Reference } from './design.js';
 import { exampleCharacter, IDENTITY } from './identity.js';
+import type { Proposals } from './proposals.js';
 import { writeZip } from './zip-write.js';
 
 const ROOT = 'claude-context';
@@ -51,7 +53,7 @@ function describe(content: ArtContent, locked: readonly string[] = []): string[]
 
 export type ContextPack = ReturnType<typeof createContextPack>;
 
-export function createContextPack(db: Db, shared: CanonicalLibrary, library: Library, design: Design) {
+export function createContextPack(db: Db, shared: CanonicalLibrary, library: Library, design: Design, proposals: Proposals) {
   /** Schemas and format documents come from the repository CAS runs from. */
   function contract(files: Map<string, Buffer>): void {
     const root = findRepositoryRoot(dirname(fileURLToPath(import.meta.url)));
@@ -64,7 +66,8 @@ export function createContextPack(db: Db, shared: CanonicalLibrary, library: Lib
 
   return {
     async build(projectId: string, episodeId?: string, prompt?: string, forCharacters = false): Promise<Buffer> {
-      // Everything mutable is read before the first await; asset bytes never change.
+      // Ownership first: everything else mutable is read without awaiting; asset bytes never change.
+      const mine = await projectKeys(proposals, projectId);
       const project = library.getProject(projectId);
       const episode = episodeId ? project.episodes.find((e) => e.id === episodeId) : undefined;
       if (episodeId && !episode) throw new ApiError(404, 'NOT_FOUND', 'Episode not found in this project');
@@ -74,8 +77,11 @@ export function createContextPack(db: Db, shared: CanonicalLibrary, library: Lib
       const pins = new Map((episodeId
         ? db.prepare('SELECT character_id AS id, version FROM episode_characters WHERE episode_id = ?').all(episodeId) as { id: string; version: number }[]
         : []).map((p) => [p.id, p.version]));
-      const characters = (db.prepare('SELECT id FROM library_characters ORDER BY character_key').pluck().all() as string[]).map((id) => {
-        const record = design.character(id);
+      const characters = (db.prepare('SELECT id FROM library_characters ORDER BY character_key').pluck().all() as string[])
+        .map((id) => design.character(id))
+        .filter((c) => pins.has(c.id) || mine.has(c.characterKey))
+        .map((record) => {
+        const id = record.id;
         const standard = design.document('character', id);
         const approved = standard.content.approvedVersion;
         const chosen = pins.get(id) ?? approved ?? record.versions.at(-1)!.version;
@@ -85,7 +91,7 @@ export function createContextPack(db: Db, shared: CanonicalLibrary, library: Lib
           references: design.listReferences('character', id),
         };
       });
-      const designAssets = design.listDesignAssets().map((record) => ({ record, references: design.listReferences('asset', record.key) }));
+      const designAssets = design.listDesignAssets().filter((a) => mine.has(a.key)).map((record) => ({ record, references: design.listReferences('asset', record.key) }));
       const categories = ASSET_KINDS.map((kind) => design.document('asset-category', kind)).filter((d) => d.version > 0);
       const studioReferences = design.listReferences('studio', '');
       const seriesReferences = design.listReferences('series', projectId);

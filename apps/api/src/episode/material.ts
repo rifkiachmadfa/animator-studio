@@ -18,21 +18,24 @@ export const sha256 = (data: Uint8Array): string => createHash('sha256').update(
 export interface EpisodeCharacter { record: SharedCharacter; version: SharedCharacter['versions'][number] }
 export interface Material { characters: EpisodeCharacter[]; assets: DesignAsset[] }
 
+/** Keys of the characters and assets approved in this project. */
+export async function projectKeys(proposals: Proposals, projectId: string): Promise<Set<string>> {
+  return new Set((await proposals.owners()).filter((o) => o.projectId === projectId).map((o) => o.key));
+}
+
 export async function episodeMaterial(db: Db, design: Design, proposals: Proposals, projectId: string, episodeId: string): Promise<Material> {
-  const owners = await proposals.owners();
-  const mine = new Set(owners.filter((o) => o.projectId === projectId).map((o) => o.key));
-  const theirs = new Set(owners.filter((o) => o.projectId !== projectId).map((o) => o.key));
-  // Everything approved here, plus what no project claims (added to the library by hand).
-  const belongs = (key: string) => mine.has(key) || !theirs.has(key);
+  // Only what was approved in this project, plus characters pinned to this episode by hand.
+  // Art that no project claims stays out: it may belong to another series.
+  const mine = await projectKeys(proposals, projectId);
 
   const pins = new Map((db.prepare('SELECT character_id AS id, version FROM episode_characters WHERE episode_id = ?').all(episodeId) as
     { id: string; version: number }[]).map((p) => [p.id, p.version]));
   const ids = db.prepare('SELECT id FROM library_characters ORDER BY character_key').pluck().all() as string[];
-  const characters = ids.map((id) => design.character(id)).filter((c) => pins.has(c.id) || belongs(c.characterKey)).map((record) => {
+  const characters = ids.map((id) => design.character(id)).filter((c) => pins.has(c.id) || mine.has(c.characterKey)).map((record) => {
     const chosen = pins.get(record.id) ?? design.document('character', record.id).content.approvedVersion ?? record.versions.at(-1)!.version;
     return { record, version: record.versions.find((v) => v.version === chosen)! };
   });
-  return { characters, assets: design.listDesignAssets().filter((a) => belongs(a.key)) };
+  return { characters, assets: design.listDesignAssets().filter((a) => mine.has(a.key)) };
 }
 
 /** Folder of the CAS checkout: schemas, SFX catalog, caption font and example package. */

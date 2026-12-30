@@ -3,21 +3,7 @@ import { useEffect, useState } from 'react';
 import { request, type Episode } from '../production/api.js';
 import { Button, ErrorNotice, Panel } from '../ui/index.js';
 import { CopyButton } from './CopyButton.js';
-
-async function download(episodeId: string): Promise<void> {
-  const response = await fetch(`/v1/episodes/${episodeId}/context`);
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: { message: string } } | null;
-    throw new Error(body?.error?.message ?? `Ekspor gagal (HTTP ${response.status}).`);
-  }
-  const url = URL.createObjectURL(await response.blob());
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'context.zip';
-  link.click();
-  // Revoking at once can cancel the download in some browsers.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
+import { downloadContext } from './download.js';
 
 export function ExportPanel({ episode, dirty }: { episode: Episode; dirty: boolean }) {
   const [prompt, setPrompt] = useState('');
@@ -38,7 +24,7 @@ export function ExportPanel({ episode, dirty }: { episode: Episode; dirty: boole
     <Panel title="2. Ekspor untuk Claude">
       <p className="text-sm text-neutral-400">{blocked || 'Unggah ZIP ke chat Claude baru, lalu minta Claude mengikuti PROMPT.md.'}</p>
       <div className="flex flex-wrap gap-2">
-        <Button primary disabled={busy || !!blocked} onClick={() => run(() => download(episode.id))}>Unduh ZIP context</Button>
+        <Button primary disabled={busy || !!blocked} onClick={() => run(() => downloadContext(episode.id))}>Unduh ZIP context</Button>
         <Button disabled={busy || !!blocked} onClick={() => run(async () => {
           setPrompt((await request<{ prompt: string }>(`/episodes/${episode.id}/prompt`)).prompt);
         })}>Lihat prompt</Button>

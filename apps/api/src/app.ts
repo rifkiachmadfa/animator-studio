@@ -80,7 +80,7 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
       library,
       check: createStyleCheck(design, shared),
       design,
-      context: createContextPack(db, shared, library, design),
+      context: createContextPack(db, shared, library, design, proposals),
       proposals,
     });
   }

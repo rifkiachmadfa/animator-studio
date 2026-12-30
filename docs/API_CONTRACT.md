@@ -151,5 +151,6 @@ Errors: `422 ART_INVALID`, `409 ART_VERSION_CONFLICT`, `409 ASSET_EXISTS`, `422 
 - `GET /v1/episodes/:id/audio` -> `audio/wav`.
 - `GET /v1/episodes/:id/prompt` -> `{ prompt }`; `GET /v1/episodes/:id/context` -> ZIP. `422 EPISODE_INCOMPLETE` tanpa naskah atau audio; `422 LIBRARY_ID_CONFLICT` bila dua aset memakai ID sama.
 - ZIP context: `PROMPT.md`, `SERIES_BIBLE.md`, `EPISODE_BRIEF.md`, `audio/narration.wav`, `library/`, `sfx/`, `fonts/`, `example/`, `schemas/`, `PACKAGE_SPEC.md`. Tanpa timestamp dan path lokal.
+- ZIP context episode dan ZIP prompt aset hanya memuat karakter dan aset yang disetujui di proyek itu. Karakter yang di-pin ke episode ikut masuk. Item library tanpa proyek tidak ikut.
 - `GET /v1/packages/:id/check` -> `{ ratio, findings: { level: diff|info, code, subject, message }[] }`. Hanya laporan; API tidak menolak render karena perbedaan, Studio yang meminta persetujuan pemilik.
 - Library dipakai bersama semua proyek. Ekspor mengambil karakter dan aset yang disetujui di proyek ini, ditambah yang tidak berasal dari proposal proyek mana pun.

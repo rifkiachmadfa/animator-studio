@@ -37,7 +37,7 @@ export function createEpisodeExport(db: Db, shared: CanonicalLibrary, library: L
 
       const files = new Map<string, Buffer>();
       files.set('PROMPT.md', Buffer.from(prompt));
-      files.set('SERIES_BIBLE.md', markdown([`# Series bible: ${project.name}`, '', project.description, '', ...bibleLines(design.effectiveGuide(project.id))]));
+      files.set('SERIES_BIBLE.md', markdown([`# Series bible: ${project.name}`, '', project.description, '', ...bibleLines(design.document('series', project.id).content)]));
       files.set('EPISODE_BRIEF.md', markdown([
         `# Episode ${episode.number}: ${episode.title}`, '',
         '## Naskah (narasi di `audio/narration.wav`, satu baris = satu frasa)', '', episode.script.trim(), '',
