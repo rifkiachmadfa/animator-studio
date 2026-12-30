@@ -19,7 +19,7 @@ Keputusan: [ADR-014](DECISIONS/ADR-014-claude-authored-workflow.md). Urutan kerj
 | `packages/audio` | Pembaca WAV dan mixer deterministik |
 | `production/sfx-library` | Sound effect berlisensi |
 
-`packages/authoring` dan `apps/authoring-cli` masih ada dan dijadwalkan dihapus di Fase 1; katalog SFX dipindahkan lebih dulu.
+`packages/authoring` masih ada sampai katalog SFX dipindahkan (Fase 1C).
 
 ## Di luar cakupan
 Editor animasi, 3D penuh, kolaborasi multi-user, cloud, autentikasi, dan menjalankan kode dari paket.

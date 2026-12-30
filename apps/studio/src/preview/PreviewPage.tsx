@@ -1,5 +1,5 @@
 import { PackageLoadError, type AudioState, type RuntimePackage } from '@cas/scene-runtime';
-import { useRef, type ReactNode } from 'react';
+import { useRef } from 'react';
 import { Controls } from './Controls.js';
 import { Stage } from './Stage.js';
 import { usePlayer, type LoadFiles } from './usePlayer.js';
@@ -28,13 +28,7 @@ function LoadError({ error }: { error: unknown }) {
   );
 }
 
-interface Props {
-  loadFiles: LoadFiles;
-  /** Authoring tools beside the preview. Receives the loaded package once ready. */
-  side?: (pkg: RuntimePackage | undefined, playing: boolean) => ReactNode;
-}
-
-export function PreviewPage({ loadFiles, side }: Props) {
+export function PreviewPage({ loadFiles }: { loadFiles: LoadFiles }) {
   const host = useRef<HTMLDivElement>(null);
   const session = usePlayer(host, loadFiles);
   const ready = session.status === 'ready' ? session : undefined;
@@ -63,7 +57,6 @@ export function PreviewPage({ loadFiles, side }: Props) {
       <Stage host={host} width={stage.width} height={stage.height} />
       {ready && <Controls pkg={ready.pkg} player={ready.player} state={ready.state} audio={ready.audio} />}
     </main>
-    {side && <aside className="overflow-y-auto p-4 lg:w-96">{side(ready?.pkg, playing)}</aside>}
     </div>
   );
 }

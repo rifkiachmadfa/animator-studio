@@ -12,7 +12,3 @@ export {
   type SfxLicense, type SfxRejection, type SfxRole, type SfxSound, type SfxStorage,
 } from './sfx/catalog.js';
 export type { SfxChange, SfxPlacement } from './sfx/place.js';
-export { analyzeScene } from './horror/analyze.js';
-export { suggestSfx, RULES_VERSION, type SuggestOptions, type Suggestions } from './horror/engine.js';
-export * from './horror/model.js';
-export { reviewItems, toPlacement, type Decision, type Decisions, type ReviewItem, type ReviewState } from './horror/review.js';

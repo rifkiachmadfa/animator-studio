@@ -1,14 +1,14 @@
 /** The application shell and its screens, chosen by the URL hash. */
 import { useSyncExternalStore } from 'react';
-import { App } from './App.js';
 import { ArtPage } from './art/ArtPage.js';
-import { useAuthoring } from './authoring/useAuthoring.js';
 import { DashboardPage } from './pages/DashboardPage.js';
 import { AssetsPage } from './library/AssetsPage.js';
 import { CharactersPage } from './library/CharactersPage.js';
 import { ProjectsPage } from './pages/ProjectsPage.js';
+import { PreviewPage } from './preview/PreviewPage.js';
 import { ProductionPage } from './production/ProductionPage.js';
 import { RendersPage } from './renders/RendersPage.js';
+import { loadSampleFiles } from './sample.js';
 import { AppShell } from './shell/AppShell.js';
 import { parseRoute } from './shell/routes.js';
 
@@ -19,8 +19,6 @@ const subscribe = (notify: () => void) => {
 
 export function Root() {
   const route = parseRoute(useSyncExternalStore(subscribe, () => location.hash));
-  // Held here so that unsaved authoring work outlives a visit to another screen.
-  const authoring = useAuthoring();
 
   return (
     <AppShell current={route.page}>
@@ -31,7 +29,7 @@ export function Root() {
       {route.page === 'characters' && <CharactersPage id={route.id} projectId={route.projectId} />}
       {route.page === 'assets' && <AssetsPage id={route.id} projectId={route.projectId} />}
       {route.page === 'art' && <ArtPage section={route.section} id={route.id} />}
-      {route.page === 'preview' && <App authoring={authoring} />}
+      {route.page === 'preview' && <PreviewPage loadFiles={loadSampleFiles} />}
     </AppShell>
   );
 }
