@@ -4,6 +4,7 @@ import type { ArtDocument } from './types.js';
 import { post, request, send, type Project } from '../production/api.js';
 import { projectHref } from '../shell/routes.js';
 import { Button, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
+import { Chips } from './Chips.js';
 import { DEFAULT_PALETTE, HORROR_PRESET, loadBible, saveBible } from './bible.js';
 import { EXAMPLE } from './example.js';
 import { CARDS, GROUPS, MAX_CARDS, readCard, writeCard, type Card } from './fields.js';
@@ -20,6 +21,8 @@ function Fields({ initial }: { initial: Initial }) {
     Array.from({ length: MAX_CARDS }, (_, i) => initial.bible?.content.sections[`${prefix}${i + 1}`] ?? '')
       .filter(Boolean).map((text) => readCard(text, fields))));
   const setGroup = (group: number, list: Card[]) => setCards((all) => all.map((c, i) => (i === group ? list : c)));
+  const setCard = (group: number, index: number, field: string, value: string) =>
+    setCards((all) => all.map((list, g) => (g === group ? list.map((c, i) => (i === index ? { ...c, [field]: value } : c)) : list)));
   function fillExample() {
     const filled = Object.values(answers).some((v) => v.trim()) || cards.some((list) => list.length > 0);
     if (filled && !window.confirm('Isian yang ada akan ditimpa contoh. Lanjutkan?')) return;
@@ -82,6 +85,7 @@ function Fields({ initial }: { initial: Initial }) {
             <div key={key} className="space-y-1 text-sm">
               <label htmlFor={`bible-${key}`} className="block">{label}</label>
               {key === 'visualStyle' && <StylePicker value={answers[key] ?? ''} onChange={(v) => answer(key, v)} />}
+              <Chips name={key} value={answers[key] ?? ''} onChange={(v) => answer(key, v)} />
               <textarea id={`bible-${key}`} value={answers[key] ?? ''} onChange={(e) => answer(key, e.target.value)}
                 placeholder={hint} rows={key === 'sampleNarration' ? 14 : key === 'story' ? 4 : 2} maxLength={4000} className={`${fieldClass} w-full`} />
             </div>
@@ -94,9 +98,12 @@ function Fields({ initial }: { initial: Initial }) {
             <fieldset key={i} className="grid gap-2 rounded border border-line p-3 text-sm md:grid-cols-2">
               <legend className="px-1">{title} {i + 1}</legend>
               {fields.map((field) => (
-                <label key={field} className="space-y-1"><span className="block">{field}</span>
-                  <input value={card[field] ?? ''} maxLength={400} className={`${fieldClass} w-full`}
-                    onChange={(e) => setGroup(g, cards[g]!.map((c, j) => (j === i ? { ...c, [field]: e.target.value } : c)))} /></label>
+                <div key={field} className="space-y-1">
+                  <label htmlFor={`${prefix}-${i}-${field}`} className="block">{field}</label>
+                  <Chips name={field} value={card[field] ?? ''} onChange={(v) => setCard(g, i, field, v)} />
+                  <input id={`${prefix}-${i}-${field}`} value={card[field] ?? ''} maxLength={400} className={`${fieldClass} w-full`}
+                    placeholder="Atau tulis sendiri" onChange={(e) => setCard(g, i, field, e.target.value)} />
+                </div>
               ))}
               <Button onClick={() => setGroup(g, cards[g]!.filter((_, j) => j !== i))}>Hapus {title.toLowerCase()}</Button>
             </fieldset>
