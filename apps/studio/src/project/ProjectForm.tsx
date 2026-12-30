@@ -4,7 +4,9 @@ import type { ArtDocument } from './types.js';
 import { post, request, send, type Project } from '../production/api.js';
 import { projectHref } from '../shell/routes.js';
 import { Button, ErrorNotice, fieldClass, linkClass, Loading, Page, Panel } from '../ui/index.js';
-import { DEFAULT_PALETTE, HORROR_PRESET, loadBible, QUESTIONS, saveBible } from './bible.js';
+import { DEFAULT_PALETTE, HORROR_PRESET, loadBible, saveBible } from './bible.js';
+import { EXAMPLE } from './example.js';
+import { CARDS, GROUPS, MAX_CARDS, readCard, writeCard, type Card } from './fields.js';
 import { StylePicker } from './StylePicker.js';
 
 interface Initial { project?: Project; bible?: ArtDocument }
@@ -14,6 +16,18 @@ function Fields({ initial }: { initial: Initial }) {
   const [ratio, setRatio] = useState<Project['ratio']>(initial.project?.ratio ?? '9:16');
   const [answers, setAnswers] = useState<Record<string, string>>(initial.bible?.content.sections ?? {});
   const [palette, setPalette] = useState(initial.bible?.content.palette.length ? initial.bible.content.palette : DEFAULT_PALETTE);
+  const [cards, setCards] = useState<Card[][]>(() => CARDS.map(({ prefix, fields }) =>
+    Array.from({ length: MAX_CARDS }, (_, i) => initial.bible?.content.sections[`${prefix}${i + 1}`] ?? '')
+      .filter(Boolean).map((text) => readCard(text, fields))));
+  const setGroup = (group: number, list: Card[]) => setCards((all) => all.map((c, i) => (i === group ? list : c)));
+  function fillExample() {
+    const filled = Object.values(answers).some((v) => v.trim()) || cards.some((list) => list.length > 0);
+    if (filled && !window.confirm('Isian yang ada akan ditimpa contoh. Lanjutkan?')) return;
+    setName((n) => n || EXAMPLE.name);
+    setAnswers(EXAMPLE.answers);
+    setCards([EXAMPLE.characters, EXAMPLE.locations]);
+    setPalette(EXAMPLE.palette);
+  }
   // Set once the project exists, so that retrying a failed save does not create a second one.
   const [saved, setSaved] = useState(initial.project);
   const [busy, setBusy] = useState(false);
@@ -31,7 +45,12 @@ function Fields({ initial }: { initial: Initial }) {
         ? await send<Project>('PATCH', `/projects/${saved.id}`, input)
         : await post<Project>('/projects', input);
       setSaved(project);
-      const sections = Object.fromEntries(QUESTIONS.map(([key]) => [key, answers[key] ?? '']));
+      const sections = Object.fromEntries([
+        ...GROUPS.flatMap(([, fields]) => fields.map(([key]) => [key, answers[key] ?? ''])),
+        // Every slot is written, so that a removed card does not stay behind.
+        ...CARDS.flatMap(({ prefix, fields }, g) => Array.from({ length: MAX_CARDS },
+          (_, i) => [`${prefix}${i + 1}`, writeCard(cards[g]![i] ?? {}, fields)])),
+      ]);
       await saveBible(project.id, await loadBible(project.id), sections, palette);
       location.hash = initial.project ? projectHref(project.id) : `#projects/${project.id}/assets`;
     } catch (e) {
@@ -53,16 +72,39 @@ function Fields({ initial }: { initial: Initial }) {
             <option value="both">Keduanya</option>
           </select></label>
       </Panel>
-      <Panel title="Series bible">
-        <Button onClick={() => setAnswers((a) => ({ ...a, ...HORROR_PRESET }))}>Isi dengan preset horor</Button>
-        {QUESTIONS.map(([key, label, hint]) => (
-          <div key={key} className="space-y-1 text-sm">
-            <label htmlFor={`bible-${key}`} className="block">{label}</label>
-            {key === 'visualStyle' && <StylePicker value={answers[key] ?? ''} onChange={(v) => answer(key, v)} />}
-            <textarea id={`bible-${key}`} value={answers[key] ?? ''} onChange={(e) => answer(key, e.target.value)}
-              placeholder={hint} rows={key === 'story' ? 4 : 2} maxLength={4000} className={`${fieldClass} w-full`} />
-          </div>
-        ))}
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={fillExample}>Isi dengan contoh “Suara Mama”</Button>
+        <Button onClick={() => setAnswers((a) => ({ ...a, ...HORROR_PRESET }))}>Preset horor</Button>
+      </div>
+      {GROUPS.map(([title, fields]) => (
+        <Panel key={title} title={title}>
+          {fields.map(([key, label, hint]) => (
+            <div key={key} className="space-y-1 text-sm">
+              <label htmlFor={`bible-${key}`} className="block">{label}</label>
+              {key === 'visualStyle' && <StylePicker value={answers[key] ?? ''} onChange={(v) => answer(key, v)} />}
+              <textarea id={`bible-${key}`} value={answers[key] ?? ''} onChange={(e) => answer(key, e.target.value)}
+                placeholder={hint} rows={key === 'sampleNarration' ? 14 : key === 'story' ? 4 : 2} maxLength={4000} className={`${fieldClass} w-full`} />
+            </div>
+          ))}
+        </Panel>
+      ))}
+      {CARDS.map(({ prefix, title, fields }, g) => (
+        <Panel key={prefix} title={title}>
+          {cards[g]!.map((card, i) => (
+            <fieldset key={i} className="grid gap-2 rounded border border-line p-3 text-sm md:grid-cols-2">
+              <legend className="px-1">{title} {i + 1}</legend>
+              {fields.map((field) => (
+                <label key={field} className="space-y-1"><span className="block">{field}</span>
+                  <input value={card[field] ?? ''} maxLength={400} className={`${fieldClass} w-full`}
+                    onChange={(e) => setGroup(g, cards[g]!.map((c, j) => (j === i ? { ...c, [field]: e.target.value } : c)))} /></label>
+              ))}
+              <Button onClick={() => setGroup(g, cards[g]!.filter((_, j) => j !== i))}>Hapus {title.toLowerCase()}</Button>
+            </fieldset>
+          ))}
+          <Button disabled={cards[g]!.length >= MAX_CARDS} onClick={() => setGroup(g, [...cards[g]!, {}])}>Tambah {title.toLowerCase()}</Button>
+        </Panel>
+      ))}
+      <Panel title="Warna">
         <fieldset className="flex flex-wrap items-center gap-2 text-sm">
           <legend className="pb-1">Warna utama?</legend>
           {palette.map((color, i) => (

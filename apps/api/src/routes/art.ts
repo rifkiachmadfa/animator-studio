@@ -21,7 +21,7 @@ const version = { type: 'integer', minimum: 0 };
 const list = { type: 'array', maxItems: 64, items: { type: 'string', maxLength: 64 } };
 const size = { type: ['integer', 'null'], minimum: 1, maximum: 8192 };
 const content = object({
-  sections: { type: 'object', maxProperties: 30, propertyNames: { maxLength: 40 }, additionalProperties: { type: 'string', maxLength: 4000 } },
+  sections: { type: 'object', maxProperties: 80, propertyNames: { maxLength: 40 }, additionalProperties: { type: 'string', maxLength: 4000 } },
   palette: { type: 'array', maxItems: 64, items: { type: 'string', pattern: '^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$' } },
   requiredViews: { type: 'array', maxItems: 13, items: { enum: PURPOSES } },
   requiredParts: list,
