@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "CAS SFX catalog",
-  "description": "Structure of production/sfx-library/catalog.json. Enforced, with the license policy, by packages/authoring/src/sfx/catalog.ts.",
+  "description": "Structure of production/sfx-library/catalog.json. Enforced, with the license policy, by packages/audio/src/sfx-catalog.ts.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "libraryVersion", "visibility", "categories", "assets"],

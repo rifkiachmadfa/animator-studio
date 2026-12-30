@@ -16,10 +16,10 @@ Keputusan: [ADR-014](DECISIONS/ADR-014-claude-authored-workflow.md). Urutan kerj
 | `apps/render-worker` | Playwright dan FFmpeg: frame, audio, MP4 H.264/AAC |
 | `packages/contracts` | Schema, tipe, validasi paket |
 | `packages/scene-runtime` | Panggung 2.5D SVG/DOM dan evaluator frame |
-| `packages/audio` | Pembaca WAV dan mixer deterministik |
+| `packages/audio` | Pembaca WAV, mixer deterministik, katalog SFX |
 | `production/sfx-library` | Sound effect berlisensi |
 
-`packages/authoring` masih ada sampai katalog SFX dipindahkan (Fase 1C).
+`apps/studio/src/audio/convert.ts` (MP3 ke WAV PCM 48 kHz) disimpan untuk form episode (Fase 4) dan belum dipakai UI.
 
 ## Di luar cakupan
 Editor animasi, 3D penuh, kolaborasi multi-user, cloud, autentikasi, dan menjalankan kode dari paket.

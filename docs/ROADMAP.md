@@ -5,7 +5,7 @@ Berlaku sejak 2026-12-30. Keputusan: [ADR-014](DECISIONS/ADR-014-claude-authored
 ## Fase 1 — Bersih-bersih kode
 - [x] 1A: hapus storyboard, timeline, dan revisi paket (UI, API, `compose.ts`)
 - [x] 1B: hapus Horror Intelligence, panel caption/voice-over/SFX, dan `apps/authoring-cli`
-- [ ] 1C: pindahkan katalog SFX dan konverter MP3 ke WAV, lalu hapus sisa `packages/authoring` dan file `.patch`
+- [x] 1C: pindahkan katalog SFX dan konverter MP3 ke WAV, lalu hapus sisa `packages/authoring` dan file `.patch`
 
 Selesai bila: build dan test lulus, dan paket contoh tetap bisa dirender.
 

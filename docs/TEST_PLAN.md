@@ -82,26 +82,15 @@ A1 to A15 are automated in `packages/audio/tests/` (mixer and WAV reader) and, f
 Clipped samples (A8) are counted as sample frames in which either channel was clipped.
 
 ## Audio Engine decision cases
-ADR-004 to 006. "Now" and "A1" cases are automated; the others are written with the named phase.
+Contract rules for scene timing and audio licenses.
 
 | ID | Case | Expected | Automated |
 |---|---|---|---|
 | E1 | Scene without fade-out made 90 frames longer | old frames identical; added frames equal the old last frame | now |
 | E2 | Scene with fade-out made 90 frames longer | content holds; no fade at the old position; same fade curve at the new end | now |
 | E3 | Lengthened sample with `s2-heart` and `bed-drone` extended | no validation errors | now |
-| E4 | Loop cue ending at `D_base`; scene grows | only `durationFrames` grows, by the same amount; trim, gain, fades unchanged | A4 |
-| E5 | One-shot ending at `D_base`; loop ending before it | both unchanged | A4 |
-| E6 | Global loop cue ending at or after the insertion point; global one-shot spanning it | loop end moves; one-shot duration kept, with a warning | A4 |
-| E7 | Extended loop with trim: samples before and after the old end | source index follows spec section 11 without a jump at the old end | A4 |
-| E8 | Extension that exceeds 16 sounding cues or a duration limit | error; nothing written | A4 |
 | P1 | Audio assets without `license` | package valid | now |
 | P2 | Same package | one `ASSET_LICENSE_MISSING` warning per such asset; none for the sample | now (A1) |
-| P3 | Export of a new version with audio lacking source or license | refused; nothing written; input unchanged | A4 |
-| F1 | Voice-over input: PCM 16 and 24 bit, mono and stereo, extensible PCM; MP3, M4A, 44.1 kHz, 8 bit, 32-bit float | first group accepted unchanged; second rejected, nothing converted | A4 |
-
-E4-E8, P3 and F1 are implemented in `packages/authoring` but **not automated yet**.
-
-Transcription, segmentation and manual-editing cases (A5) are **not automated yet**.
 
 ## Audio preview cases (A2)
 S cases use a fake audio device (`packages/scene-runtime/tests/audio-transport.test.ts`). B cases use Chromium's Web Audio (`tests/browser/audio.test.ts`). Speaker output and waiting for autoplay permission in a real browser are checked by hand.
@@ -144,11 +133,11 @@ Automated in `packages/scene-runtime/tests/browser/captions.test.ts` unless stat
 
 WOFF2 and `cmap` reading is tested in `tests/fonts.test.ts`.
 
-## SFX library (A6)
-Not automated yet: catalog parsing and search, asset verification, license policy, preview, placement and packaging.
+## SFX library
+`packages/audio/tests/sfx-catalog.test.ts`: the repository catalog has no rejected entry and describes every file exactly; changed bytes, missing or disallowed licenses, unsafe paths and a broken catalog are refused; search works.
 
-## Horror Intelligence (A7)
-Not automated yet: intensity and context rules, determinism, trigger rule, density and narration protection, review decisions, brief parsing.
+## Audio conversion
+`apps/studio/tests/convert.test.ts`: the WAV writer and MP3 detection. MP3 decoding itself runs in the browser and is **not automated**.
 
 ## Visual regression cases
 

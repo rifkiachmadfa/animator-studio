@@ -1,8 +1,8 @@
 import { parseWav } from '@cas/audio';
 import { describe, expect, it } from 'vitest';
-import { encodeWav, isMp3 } from '../src/voiceover/convert.js';
+import { encodeWav, isMp3 } from '../src/audio/convert.js';
 
-describe('voice-over conversion', () => {
+describe('episode audio conversion', () => {
   it('writes a WAV that the package reader accepts, clipping out-of-range samples', () => {
     const wav = parseWav(encodeWav([Float32Array.of(0, 0.5, 2), Float32Array.of(0, -0.5, -2)]));
     expect([wav.channels, wav.bitsPerSample, wav.length]).toEqual([2, 16, 3]);

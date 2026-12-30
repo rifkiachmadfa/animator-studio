@@ -19,3 +19,6 @@ for (const { start, left, right, clippedSamples } of mixer.chunks(48_000)) {
 pnpm --filter @cas/audio build
 pnpm --filter @cas/audio test
 ```
+
+## Katalog SFX
+`parseSfxCatalog`, `verifySfx`, `inspectSfx`, dan `searchSfx` membaca `production/sfx-library/`. Modul ini hanya membaca; tidak ada yang menulis ke katalog.

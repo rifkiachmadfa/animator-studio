@@ -1,10 +1,17 @@
 /**
  * The CAS SFX catalog: metadata only. Audio bytes come from an SfxStorage, so the same
- * code serves a bundled folder today and object storage in Phase 3. Nothing here writes
+ * code works with any place the files are kept. Nothing here writes
  * to a catalog, so audio from an imported package can never enter it by itself.
  */
-import { MAX_WAV_BYTES, parseWav, SAMPLE_RATE, WavError, type WavSource } from '@cas/audio';
-import { sha256 } from '../hash.js';
+import { MAX_WAV_BYTES, parseWav, SAMPLE_RATE, WavError, type WavSource } from './wav.js';
+
+// This package builds without DOM or Node types; both runtimes provide Web Crypto.
+const { crypto } = globalThis as unknown as { crypto: { subtle: { digest(algorithm: 'SHA-256', data: Uint8Array): Promise<ArrayBuffer> } } };
+
+async function sha256(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new Uint8Array(bytes));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 export type SfxRole = 'ambient' | 'spot' | 'loop' | 'stinger';
 export type LicenseId = 'cas-original' | 'cc0-1.0' | 'cc-by-4.0' | 'custom';

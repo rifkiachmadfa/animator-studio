@@ -1,5 +1,5 @@
 /**
- * Turns a chosen recording into the only voice-over format a package holds (PACKAGE_SPEC
+ * Turns a chosen recording into the only audio format a package holds (PACKAGE_SPEC
  * section 11). MP3 is decoded and resampled by the browser; anything else is passed on
  * unchanged, so the WAV reader still accepts or rejects it.
  */
