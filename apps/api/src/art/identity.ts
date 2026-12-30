@@ -25,6 +25,7 @@ Berlaku untuk semua series. Bila deskripsi tokoh atau series bible bertentangan,
 - Expressions wajib: ${EXPRESSIONS.join(', ')}.
 - Part wajib: ${PARTS.join(', ')}. Tokoh yang hanya terlihat sebagian cukup membuat part yang terlihat.
 - Semua varian satu part memakai viewBox yang sama, mulai dari 0 0.
+- Setiap SVG wajib punya width dan height yang sama dengan ukuran viewBox. Tanpa itu pratinjau CAS salah ukuran.
 
 Folder \`example-character/\` berisi tokoh contoh netral. Tiru gaya, ukuran, dan susunan rig-nya, bukan penampilan atau id-nya. Jangan masukkan ke proposal.
 `;
@@ -90,7 +91,7 @@ export function exampleCharacter(): { definition: Record<string, unknown>; art: 
     for (const [name, body] of Object.entries(variants)) {
       const asset = `dito-${id}-${name}`;
       names[name] = asset;
-      art.set(asset, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size[0]} ${size[1]}">${body}</svg>\n`);
+      art.set(asset, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size[0]} ${size[1]}" width="${size[0]}" height="${size[1]}">${body}</svg>\n`);
     }
     parts.push({ id, parentId, position, pivot, order, size, variants: names });
   }

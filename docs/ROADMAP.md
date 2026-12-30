@@ -18,12 +18,12 @@ Selesai bila: build dan test lulus, dan paket contoh tetap bisa dirender.
 Selesai bila: dua MP4 jadi, dan caption serta audio sinkron menurut pemilik.
 
 ## Fase 3 — Proyek dan aset
-Kode sudah ditulis dan lulus build; belum diuji, jadi belum dicentang.
+Diuji 2026-12-30 lewat test API (`apps/api/tests/assets-flow.test.ts`) dan sekali jalan di browser headless, memakai proposal dari contoh Dito. Belum diuji dengan proposal buatan Claude, dan belum disetujui pemilik; Fase 4 menunggu keduanya.
 
-- [ ] Form proyek: nama, series bible, rasio (9:16, 16:9, keduanya)
-- [ ] Generator prompt karakter, props, dan background
-- [ ] Halaman impor aset dengan "Setujui semua"
-- [ ] Hapus UI Art Direction lama setelah halaman baru jalan
+- [x] Form proyek: nama, series bible, rasio (9:16, 16:9, keduanya)
+- [x] Generator prompt karakter, props, dan background
+- [x] Halaman impor aset dengan "Setujui semua"
+- [x] Hapus UI Art Direction lama setelah halaman baru jalan
 
 Selesai bila: proyek baru sampai punya aset tersimpan tanpa menu lama.
 
