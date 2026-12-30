@@ -2,7 +2,7 @@
 
 Aplikasi lokal untuk membuat video animasi 2.5D: Anda mengisi data series dan episode, Claude membuat paket produksi, CAS memvalidasi dan merendernya menjadi MP4.
 
-Status: penyederhanaan sedang berjalan, lihat [docs/ROADMAP.md](docs/ROADMAP.md). Fitur editor lama masih ada di kode sampai Tahap 1 selesai.
+Status: penyederhanaan sedang berjalan, lihat [docs/ROADMAP.md](docs/ROADMAP.md). Fitur editor lama masih ada di kode sampai Fase 1 selesai.
 
 - Menjalankan: [docs/LOCAL_USAGE.md](docs/LOCAL_USAGE.md)
 - Arsitektur: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

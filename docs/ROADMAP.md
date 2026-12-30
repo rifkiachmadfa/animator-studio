@@ -1,24 +1,42 @@
-# Roadmap
+# Roadmap Pembaruan CAS
 
-Berlaku sejak 2026-12-30. Centang hanya setelah dibuktikan.
+Berlaku sejak 2026-12-30. Keputusan: [ADR-014](DECISIONS/ADR-014-claude-authored-workflow.md). Centang hanya setelah dibuktikan. Jangan lanjut ke fase berikutnya sebelum fase sekarang disetujui pemilik.
 
-## Tahap 1 — Bersih-bersih
-- [x] Dokumen, plan, dan ADR lama dibersihkan
-- [ ] Hapus storyboard, timeline, Horror Intelligence, panel authoring, `apps/authoring-cli`, perakit paket, file `.patch`
-- [ ] Build dan test lulus setelah penghapusan
+## Fase 1 — Bersih-bersih kode
+- [ ] 1A: hapus storyboard, timeline, dan revisi paket (UI, API, `compose.ts`)
+- [ ] 1B: hapus Horror Intelligence, panel caption/voice-over/SFX, dan `apps/authoring-cli`
+- [ ] 1C: pindahkan katalog SFX dan konverter MP3 ke WAV, lalu hapus sisa `packages/authoring` dan file `.patch`
 
-## Tahap 2 — Uji bolak-balik Claude
-- [ ] Context disusun manual; Claude membuat paket 9:16 dan 16:9
-- [ ] Kedua paket lolos validasi dan menjadi MP4
+Selesai bila: build dan test lulus, dan paket contoh tetap bisa dirender.
 
-## Tahap 3 — Wizard proyek
-- [ ] Form series bible dan rasio
-- [ ] Prompt aset, impor proposal, setujui semua
+## Fase 2 — Uji coba dengan Claude
+- [ ] Susun ZIP context manual untuk satu episode pendek (30–60 detik)
+- [ ] Claude membuat paket 9:16 dan 16:9
+- [ ] Impor dan render keduanya
+- [ ] Catat error dan perbaiki prompt serta isi context
 
-## Tahap 4 — Episode dan ekspor
-- [ ] Form episode: naskah, audio, catatan visual
-- [ ] Prompt scene dan ZIP context
+Selesai bila: dua MP4 jadi, dan caption serta audio sinkron menurut pemilik.
 
-## Tahap 5 — Impor dan render
-- [ ] Pemeriksaan hash, preview, pesan error untuk Claude
+## Fase 3 — Proyek dan aset
+- [ ] Form proyek: nama, series bible, rasio (9:16, 16:9, keduanya)
+- [ ] Generator prompt karakter, props, dan background
+- [ ] Halaman impor aset dengan "Setujui semua"
+- [ ] Hapus UI Art Direction lama setelah halaman baru jalan
+
+Selesai bila: proyek baru sampai punya aset tersimpan tanpa menu lama.
+
+## Fase 4 — Episode dan ekspor
+- [ ] Form episode: judul, naskah/caption, audio, catatan visual
+- [ ] Generator prompt scene
+- [ ] Ekspor ZIP context mengikuti format yang terbukti di Fase 2
+
+Selesai bila: ZIP ekspor bisa dipakai Claude tanpa tambahan manual.
+
+## Fase 5 — Impor dan render
+- [ ] Impor paket lengkap dari Claude
+- [ ] Pemeriksaan hash karakter dan aset terhadap library
+- [ ] Preview paket
+- [ ] Tombol salin pesan error untuk Claude
 - [ ] Render dua rasio
+
+Selesai bila: satu episode selesai dari form sampai MP4 hanya lewat CAS dan Claude.

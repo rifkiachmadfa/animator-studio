@@ -80,21 +80,15 @@ Ikuti repo: React, TypeScript, Vite, Tailwind, Fastify, SQLite, file lokal, eval
 ## 10. Keamanan
 Perlakukan semua ZIP dan JSON sebagai data tidak tepercaya. Pertahankan batas ukuran, penolakan path traversal dan symlink, allowlist SVG, serta validasi schema. Jangan pernah mengeksekusi isi unggahan.
 
-## 11. Tahapan
-1. **Bersih-bersih:** hapus fitur dan dokumen lama, tulis ADR dan roadmap baru. Build dan test harus lulus.
-2. **Uji bolak-balik Claude:** susun context secara manual, minta Claude membuat paket 9:16 dan 16:9, lalu render keduanya. Catat kegagalan dan perbaiki instruksinya.
-3. **Wizard proyek:** form series bible, rasio, prompt aset, impor dan persetujuan.
-4. **Episode dan ekspor:** form episode dan ZIP context.
-5. **Impor dan render:** pemeriksaan hash, preview, pesan error untuk Claude, render dua rasio.
-
-Jangan lanjut ke tahap berikutnya sebelum tahap sekarang terbukti jalan dan disetujui pemilik.
+## 11. Fase
+Urutan, poin pengerjaan, dan syarat selesai ada di `docs/ROADMAP.md`. Jangan lanjut ke fase berikutnya sebelum fase sekarang terbukti jalan dan disetujui pemilik.
 
 ## 12. Cara kerja
 - Baca file terkait sebelum mengubahnya.
-- Sampaikan rencana singkat, lalu kerjakan hanya cakupan tahap itu.
+- Sampaikan rencana singkat, lalu kerjakan hanya cakupan fase itu.
 - Kerjakan di branch terpisah, jangan langsung di `main`.
 - TypeScript strict, tanpa placeholder yang pura-pura selesai.
-- Tambahkan test dan perbarui dokumentasi di setiap tahap.
+- Tambahkan test dan perbarui dokumentasi di setiap fase.
 - Jangan mengklaim sudah diuji bila belum dijalankan.
 - Laporkan hasil, sisa masalah, dan langkah berikutnya.
 - Jawab dalam bahasa Indonesia.
