@@ -11,9 +11,9 @@ Selesai bila: build dan test lulus, dan paket contoh tetap bisa dirender.
 
 ## Fase 2 — Uji coba dengan Claude
 - [x] Susun ZIP context manual untuk satu episode pendek (30–60 detik)
-- [ ] Claude membuat paket 9:16 dan 16:9
-- [ ] Impor dan render keduanya
-- [ ] Catat error dan perbaiki prompt serta isi context
+- [x] Claude membuat paket 9:16 dan 16:9
+- [x] Impor dan render keduanya (dilaporkan pemilik)
+- [x] Catat error dan perbaiki prompt serta isi context
 
 Selesai bila: dua MP4 jadi, dan caption serta audio sinkron menurut pemilik.
 

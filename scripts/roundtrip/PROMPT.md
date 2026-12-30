@@ -12,7 +12,7 @@ fps 30, `packageVersion` 1, `language` "id".
 Baca dulu `SERIES_BIBLE.md`, `EPISODE_BRIEF.md`, `PACKAGE_SPEC.md`, `schemas/`, `library/library.json`, `sfx/catalog.json`, dan `example/`.
 
 # Aturan
-1. ZIP berisi `manifest.json` di akar, tanpa folder pembungkus. Hanya JSON, SVG, PNG, WebP, WAV, WOFF2 (serta `README.md` dan `reports/`). Tanpa kode, tanpa file `.py` atau `.js`.
+1. ZIP berisi `manifest.json` di akar, tanpa folder pembungkus. Jangan sertakan file context (`PROMPT.md`, brief, bible, `library/`, `schemas/`, `sfx/`, `example/`). Hanya JSON, SVG, PNG, WebP, WAV, WOFF2 (serta `README.md` dan `reports/`). Tanpa kode, tanpa file `.py` atau `.js`.
 2. Karakter dan aset di `library/` sudah disetujui: salin byte-nya apa adanya, pakai ID yang sama seperti di `library/library.json`. `character.json` juga disalin tanpa diubah. Sertakan semua aset milik karakter.
 3. Aset baru hanya bila library tidak cukup (misalnya latar landscape). ID diawali `new-`. Daftarkan di `reports/new-assets.md`.
 4. SFX hanya dari `sfx/`: salin tanpa diubah ke `audio/<assetId>-v<N>.wav`, ID aset = `assetId` katalog, isi `license` dengan nama lisensinya.
