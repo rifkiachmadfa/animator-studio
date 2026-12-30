@@ -68,6 +68,7 @@ export function buildApp({ db, logger, layout }: AppOptions): FastifyInstance {
     registerCanonicalLibrary(app, shared);
     const design = createDesign(db, shared, library);
     registerArt(app, {
+      library,
       check: createStyleCheck(design, shared),
       design,
       context: createContextPack(db, shared, library, design),

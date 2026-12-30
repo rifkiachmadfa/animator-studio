@@ -8,6 +8,8 @@ import { ProjectsPage } from './pages/ProjectsPage.js';
 import { PreviewPage } from './preview/PreviewPage.js';
 import { ProductionPage } from './production/ProductionPage.js';
 import { RendersPage } from './renders/RendersPage.js';
+import { ProjectAssets } from './project/ProjectAssets.js';
+import { ProjectForm } from './project/ProjectForm.js';
 import { loadSampleFiles } from './sample.js';
 import { AppShell } from './shell/AppShell.js';
 import { parseRoute } from './shell/routes.js';
@@ -23,7 +25,10 @@ export function Root() {
   return (
     <AppShell current={route.page}>
       {route.page === 'dashboard' && <DashboardPage />}
-      {route.page === 'projects' && <ProjectsPage projectId={route.projectId} />}
+      {route.page === 'projects' && (route.projectId === 'new' ? <ProjectForm />
+        : route.section === 'bible' ? <ProjectForm key={route.projectId} projectId={route.projectId} />
+        : route.section === 'assets' ? <ProjectAssets key={route.projectId} projectId={route.projectId} />
+        : <ProjectsPage projectId={route.projectId} />)}
       {route.page === 'production' && <ProductionPage projectId={route.projectId} episodeId={route.episodeId} />}
       {route.page === 'renders' && <RendersPage jobId={route.jobId} episodeId={route.episodeId} />}
       {route.page === 'characters' && <CharactersPage id={route.id} projectId={route.projectId} />}

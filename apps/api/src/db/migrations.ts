@@ -213,6 +213,13 @@ export const MIGRATIONS: readonly Migration[] = [
       END;
     `,
   },
+  {
+    version: 7,
+    name: 'project_ratio',
+    sql: `
+      ALTER TABLE projects ADD COLUMN ratio TEXT NOT NULL DEFAULT '9:16' CHECK (ratio IN ('9:16', '16:9', 'both'));
+    `,
+  },
 ];
 
 const checksum = (sql: string) => createHash('sha256').update(sql).digest('hex');

@@ -16,7 +16,8 @@ import { readZip } from './package/zip.js';
 import { createRenderQueue } from './render/jobs.js';
 import type { DataLayout } from './paths.js';
 
-export interface Project { id: string; name: string; description: string; createdAt: string; updatedAt: string }
+export type Ratio = '9:16' | '16:9' | 'both';
+export interface Project { id: string; name: string; description: string; ratio: Ratio; createdAt: string; updatedAt: string }
 export interface Episode { id: string; projectId: string; number: number; title: string; description: string; createdAt: string; updatedAt: string }
 export interface PackageRecord {
   id: string; episodeId: string; packageId: string; packageVersion: number; packageHash: string;
@@ -26,7 +27,7 @@ export interface AssetRecord { id: string; type: string; path: string; bytes: nu
 export interface Page<T> { items: T[]; nextCursor: string | null }
 export interface PageQuery { limit?: string; cursor?: string }
 
-const PROJECT = 'id, name, description, created_at AS createdAt, updated_at AS updatedAt';
+const PROJECT = 'id, name, description, ratio, created_at AS createdAt, updated_at AS updatedAt';
 const EPISODE = 'id, project_id AS projectId, number, title, description, created_at AS createdAt, updated_at AS updatedAt';
 const PACKAGE = `id, episode_id AS episodeId, package_id AS packageId, package_version AS packageVersion, package_hash AS packageHash,
   validator_version AS validatorVersion, title, fps, total_frames AS totalFrames, warnings, created_at AS createdAt`;
@@ -160,18 +161,19 @@ export function createLibrary(db: Db, layout: DataLayout, logger: FastifyBaseLog
     getProject(id: string): Project & { episodes: Episode[] } {
       return { ...project(id), episodes: db.prepare(`SELECT ${EPISODE} FROM episodes WHERE project_id = ? ORDER BY number`).all(id) as Episode[] };
     },
-    createProject(input: { name: string; description?: string }): Project {
+    createProject(input: { name: string; description?: string; ratio?: Ratio }): Project {
       const id = randomUUID();
       const at = now();
-      db.prepare('INSERT INTO projects VALUES (?, ?, ?, ?, ?)').run(id, input.name, input.description ?? '', at, at);
+      db.prepare('INSERT INTO projects (id, name, description, created_at, updated_at, ratio) VALUES (?, ?, ?, ?, ?, ?)')
+        .run(id, input.name, input.description ?? '', at, at, input.ratio ?? '9:16');
       const created = project(id);
       exportProject(created);
       return created;
     },
-    updateProject(id: string, input: { name?: string; description?: string }): Project {
+    updateProject(id: string, input: { name?: string; description?: string; ratio?: Ratio }): Project {
       const current = project(id);
-      db.prepare('UPDATE projects SET name = ?, description = ?, updated_at = ? WHERE id = ?')
-        .run(input.name ?? current.name, input.description ?? current.description, now(), id);
+      db.prepare('UPDATE projects SET name = ?, description = ?, ratio = ?, updated_at = ? WHERE id = ?')
+        .run(input.name ?? current.name, input.description ?? current.description, input.ratio ?? current.ratio, now(), id);
       const updated = project(id);
       exportProject(updated);
       return updated;

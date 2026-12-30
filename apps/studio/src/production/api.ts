@@ -1,5 +1,5 @@
 /** Client of the local API (docs/API_CONTRACT.md), reached through the Vite proxy. */
-export interface Project { id: string; name: string; description: string; createdAt: string; updatedAt: string }
+export interface Project { ratio: '9:16' | '16:9' | 'both'; id: string; name: string; description: string; createdAt: string; updatedAt: string }
 export interface Episode { id: string; projectId: string; number: number; title: string }
 export interface Issue { code: string; file: string; message: string }
 export interface PackageRecord {

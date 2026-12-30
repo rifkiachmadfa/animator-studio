@@ -335,6 +335,12 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
     return { proposed, current, references, style };
   }
 
+  /** The owner approving a character approves that design version. */
+  function approveDesign(id: string, version: number): void {
+    const current = design.document('character', id);
+    design.saveDocument('character', id, current.version, { ...current.content, approvedVersion: version });
+  }
+
   /** Copies an approved item into the library. Runs inside one transaction. */
   function apply(projectId: string, item: Item, evaluated: Evaluated, files: Files): void {
     const type = text(item['type']);
@@ -360,13 +366,15 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
       attach('asset', key, record.versions.at(-1)!.version);
     } else if (type === 'new-character') {
       shared.create({ definition: evaluated.definition!, assets: assets(), note: 'Approved proposal', description });
-      attach('character', design.characterByKey(text(evaluated.definition!['id']))!.id, 1);
+      const { id } = design.characterByKey(text(evaluated.definition!['id']))!;
+      attach('character', id, 1);
+      approveDesign(id, 1);
     } else if (type === 'character-change') {
       const current = design.characterByKey(text(item['characterId']))!;
       const { created } = shared.newVersion(current.id, { definition: evaluated.definition!, assets: assets(), note: description });
       if (!created) throw new ApiError(409, 'PROPOSAL_STALE', 'The character is identical to its current version');
-      // The owner still chooses the approved design version in the character standard.
       attach('character', current.id, Number(item['proposedVersion']));
+      approveDesign(current.id, Number(item['proposedVersion']));
     } else if (type === 'reference') {
       const target = item['target'] as Item;
       const kind = text(target['type']) as SubjectType;
@@ -422,6 +430,20 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
           .run(status, comment, now(), id, ordinal);
       })();
       return this.detail(id);
+    },
+    /** Approves every item still waiting. One that fails stays pending and is reported. */
+    async approveAll(id: string) {
+      header(id);
+      const failures: { ordinal: number; message: string }[] = [];
+      for (const { ordinal } of rows(id).filter((r) => r.status === 'pending')) {
+        try {
+          await this.decide(id, ordinal, 'approve', '');
+        } catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          failures.push({ ordinal, message: [e.message, ...(e.details ?? []).map((d) => `${d.path}: ${d.message}`)].join('; ') });
+        }
+      }
+      return { ...(await this.detail(id)), failures };
     },
   };
 }

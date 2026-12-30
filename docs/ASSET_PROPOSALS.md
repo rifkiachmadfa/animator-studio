@@ -1,6 +1,6 @@
 # Asset proposals (format 1.0)
 
-Claude returns changes to the library as a ZIP, separate from episode packages. CAS follows the ZIP safety rules of PACKAGE_SPEC section 16: lowercase paths; only `.json`, `.svg`, `.png`, `.webp`, `.wav`, `.woff2`. At most 100 MB. Import it under **Art Direction → Proposals**.
+Claude returns changes to the library as a ZIP, separate from episode packages. CAS follows the ZIP safety rules of PACKAGE_SPEC section 16: lowercase paths; only `.json`, `.svg`, `.png`, `.webp`, `.wav`, `.woff2`. At most 100 MB. Import it from a project’s **Aset** page.
 
 `proposal.json` at the root:
 
@@ -38,6 +38,6 @@ Unknown fields are errors. `sha256` is optional and checked when present. New fi
 - `baseVersion` must be the latest version and `proposedVersion` the next one.
 
 ## Review
-Items are `resolved` (existing), `invalid`, `pending`, `revision`, `approved` or `rejected`. Approval repeats all checks, so an item made stale by another approval is refused. A revision request is answered with a new proposal. Approving a character change adds a version; choose the approved design version in the character's standard. Approving an episode variant records the decision only.
+Items are `resolved` (existing), `invalid`, `pending`, `revision`, `approved` or `rejected`. Approval repeats all checks, so an item made stale by another approval is refused. A revision request is answered with a new proposal. Approving a character or a change to it also marks that version as the approved design. Approving an episode variant records the decision only.
 
 Diagnostic codes include `ASSET_UNKNOWN`, `VERSION_UNKNOWN`, `VERSION_CONFLICT`, `FILE_MISSING`, `FILE_INVALID`, `HASH_MISMATCH`, `DUPLICATE_ASSET`, `DUPLICATE_ITEM`, `LICENSE_MISSING` and the Package 1.0 rig codes.

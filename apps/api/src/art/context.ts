@@ -54,7 +54,7 @@ export function createContextPack(db: Db, shared: CanonicalLibrary, library: Lib
   }
 
   return {
-    async build(projectId: string, episodeId?: string): Promise<Buffer> {
+    async build(projectId: string, episodeId?: string, prompt?: string): Promise<Buffer> {
       // Everything mutable is read before the first await; asset bytes never change.
       const project = library.getProject(projectId);
       const episode = episodeId ? project.episodes.find((e) => e.id === episodeId) : undefined;
@@ -160,6 +160,7 @@ export function createContextPack(db: Db, shared: CanonicalLibrary, library: Lib
           ...characters.filter((c) => c.pinned).map((c) => `- ${c.record.characterKey} version ${c.version.version}`)]
         : ['# No episode selected']));
       contract(files);
+      if (prompt) files.set('PROMPT.md', Buffer.from(prompt));
       files.set('package-contract/package-spec.json', json({
         packageSchemaVersion: '1.0.0',
         limits: { zipBytes: MAX_ZIP_BYTES, expandedBytes: MAX_EXPANDED_BYTES, entries: MAX_ENTRIES, svgBytes: maxFileBytes('a.svg'), jsonBytes: maxFileBytes('a.json') },
