@@ -41,3 +41,7 @@ Unknown fields are errors. `sha256` is optional and checked when present. New fi
 Items are `resolved` (existing), `invalid`, `pending`, `revision`, `approved` or `rejected`. Approval repeats all checks, so an item made stale by another approval is refused. A revision request is answered with a new proposal. Approving a character or a change to it also marks that version as the approved design. Approving an episode variant records the decision only.
 
 Diagnostic codes include `ASSET_UNKNOWN`, `VERSION_UNKNOWN`, `VERSION_CONFLICT`, `FILE_MISSING`, `FILE_INVALID`, `HASH_MISMATCH`, `DUPLICATE_ASSET`, `DUPLICATE_ITEM`, `LICENSE_MISSING` and the Package 1.0 rig codes.
+
+## Character identity
+
+New characters follow one CAS identity (`apps/api/src/art/identity.ts`). The character prompt ZIP carries it as `CHARACTER_IDENTITY.md` with a neutral example rig in `example-character/`. It sends no old character art, style references, studio style guide or asset guide. Importing a new character without every standard expression or part gives a warning, not an error.

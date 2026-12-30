@@ -14,12 +14,21 @@ import { MAX_ENTRIES, MAX_EXPANDED_BYTES, MAX_ZIP_BYTES, maxFileBytes } from '..
 import { SVG_ATTRIBUTES, SVG_ELEMENTS } from '../package/svg.js';
 import { findRepositoryRoot } from '../paths.js';
 import { ASSET_KINDS, type ArtContent, type Design, type Reference } from './design.js';
+import { exampleCharacter, IDENTITY } from './identity.js';
 import { writeZip } from './zip-write.js';
 
 const ROOT = 'claude-context';
 const sha = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 const json = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 const markdown = (lines: string[]) => Buffer.from(`${lines.join('\n').trimEnd()}\n`);
+/** Old drawing rules that would contradict the character identity. */
+const DRAWING_SECTIONS = new Set(['anatomy', 'proportions', 'lineArt', 'lineShading', 'rendering', 'styles', 'visualStyle', 'rigging', 'dimensions']);
+
+function withoutDrawingRules(content: ArtContent): ArtContent {
+  const sections = Object.fromEntries(Object.entries(content.sections).filter(([name]) => !DRAWING_SECTIONS.has(name)));
+  return { ...content, sections, requiredViews: [], requiredParts: [], width: null, height: null };
+}
+
 const title = (name: string) => name.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
 
 function describe(content: ArtContent, locked: readonly string[] = []): string[] {
@@ -54,7 +63,7 @@ export function createContextPack(db: Db, shared: CanonicalLibrary, library: Lib
   }
 
   return {
-    async build(projectId: string, episodeId?: string, prompt?: string): Promise<Buffer> {
+    async build(projectId: string, episodeId?: string, prompt?: string, forCharacters = false): Promise<Buffer> {
       // Everything mutable is read before the first await; asset bytes never change.
       const project = library.getProject(projectId);
       const episode = episodeId ? project.episodes.find((e) => e.id === episodeId) : undefined;
@@ -98,11 +107,18 @@ export function createContextPack(db: Db, shared: CanonicalLibrary, library: Lib
         return out;
       }
 
-      const styleReferences = [...await references('style/studio', studioReferences), ...await references('style/series', seriesReferences)];
+      const styleReferences = forCharacters ? [] : [...await references('style/studio', studioReferences), ...await references('style/series', seriesReferences)];
 
       const characterRegistry = [];
       const characterGuide = ['# Characters', '', 'These characters exist. Reuse their ids. Do not redraw them; propose a change instead.', ''];
-      for (const c of characters) {
+      // A new character is drawn from the identity, so old art and references are not sent.
+      if (forCharacters) {
+        for (const { record, version } of characters) {
+          characterRegistry.push({ characterId: record.characterKey, name: record.name, version: version.version });
+          characterGuide.push(`- ${record.name} (\`${record.characterKey}\`), version ${version.version}`);
+        }
+      }
+      for (const c of forCharacters ? [] : characters) {
         const { record, version } = c;
         const folder = `references/characters/${record.characterKey}`;
         const art: Record<string, { sha256: string; file: string }> = {};
@@ -148,12 +164,18 @@ export function createContextPack(db: Db, shared: CanonicalLibrary, library: Lib
         .map((a) => ({ sha256: a.sha256, name: a.name, type: a.type, bytes: a.bytes, license: a.license }))
         .sort((a, b) => (a.sha256 < b.sha256 ? -1 : 1));
 
-      files.set('STUDIO_STYLE_GUIDE.md', markdown([`# Studio style guide, version ${studio.version}`, '', ...describe(studio.content, studio.content.locked)]));
+      if (!forCharacters) files.set('STUDIO_STYLE_GUIDE.md', markdown([`# Studio style guide, version ${studio.version}`, '', ...describe(studio.content, studio.content.locked)]));
       files.set('SERIES_BIBLE.md', markdown([`# Series bible: ${project.name}, version ${series.version}`, '', project.description, '',
-        'Effective rules (studio defaults with this series applied):', '', ...describe(design.effectiveGuide(projectId), studio.content.locked), '',
+        'Effective rules (studio defaults with this series applied):', '', ...describe(forCharacters ? withoutDrawingRules(design.effectiveGuide(projectId)) : design.effectiveGuide(projectId), studio.content.locked), '',
         ...styleReferences.map((r) => `- Reference (${r.purpose}): ${r.file}${r.note ? ` — ${r.note}` : ''}`)]));
       files.set('CHARACTER_GUIDE.md', markdown(characterGuide));
-      files.set('ASSET_GUIDE.md', markdown(assetGuide));
+      if (forCharacters) {
+        const example = exampleCharacter();
+        files.set('CHARACTER_IDENTITY.md', Buffer.from(IDENTITY));
+        files.set('example-character/definition.json', json(example.definition));
+        for (const [name, svg] of example.art) files.set(`example-character/art/${name}.svg`, Buffer.from(svg));
+      }
+      if (!forCharacters) files.set('ASSET_GUIDE.md', markdown(assetGuide));
       files.set('ASSET_REGISTRY.json', json({ characters: characterRegistry, assets: assetRegistry, unregisteredFiles: unregistered }));
       files.set('EPISODE_CONTEXT.md', markdown(episode
         ? [`# Episode ${episode.number}: ${episode.title}`, '', episode.description, '', '## Pinned characters', '',

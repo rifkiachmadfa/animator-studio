@@ -99,7 +99,7 @@ export function registerArt(app: FastifyInstance, { library, design, context, pr
   app.get<{ Querystring: { projectId: string; target: PromptTarget } }>('/v1/art/prompt/pack', { schema: promptQuery },
     async (r, reply) => reply.type('application/zip')
       .header('content-disposition', `attachment; filename="prompt-${r.query.target}.zip"`)
-      .send(await context.build(r.query.projectId, undefined, prompt(r.query.projectId, r.query.target))));
+      .send(await context.build(r.query.projectId, undefined, prompt(r.query.projectId, r.query.target), r.query.target === 'characters')));
   app.post<{ Params: Id }>('/v1/art/proposals/:id/approve-all', { schema: { params: object({ id }) } },
     async (r) => proposals.approveAll(r.params.id));
 

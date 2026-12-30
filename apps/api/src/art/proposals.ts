@@ -15,6 +15,7 @@ import { SafetyError } from '../package/limits.js';
 import { readZip } from '../package/zip.js';
 import type { DataLayout } from '../paths.js';
 import { ASSET_KINDS, PURPOSES, type Design, type SubjectType } from './design.js';
+import { EXPRESSIONS, PARTS } from './identity.js';
 import { checkStyle, type Picture } from './style.js';
 
 type Files = ReadonlyMap<string, Uint8Array>;
@@ -166,6 +167,15 @@ export function createProposals(db: Db, layout: DataLayout, shared: CanonicalLib
     } else if (type === 'new-character') {
       license();
       characterContent();
+      if (out.definition) {
+        const { expressions, parts } = out.definition;
+        const names = object(expressions) ? Object.keys(expressions) : [];
+        const ids = Array.isArray(parts) ? parts.map((p) => (object(p) ? text(p['id']) : '')) : [];
+        const noExpression = EXPRESSIONS.filter((e) => !names.includes(e));
+        const noPart = PARTS.filter((p) => !ids.includes(p));
+        if (noExpression.length > 0) warn('IDENTITY_EXPRESSIONS', `Missing expressions: ${noExpression.join(', ')}`);
+        if (noPart.length > 0) warn('IDENTITY_PARTS', `Missing parts (fine if not visible): ${noPart.join(', ')}`);
+      }
       const key = text(out.definition?.['id']);
       if (key && design.characterByKey(key)) error('DUPLICATE_ASSET', `Character "${key}" already exists. Send a character-change.`);
       references();
