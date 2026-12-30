@@ -10,7 +10,7 @@ Berlaku sejak 2026-12-30. Keputusan: [ADR-014](DECISIONS/ADR-014-claude-authored
 Selesai bila: build dan test lulus, dan paket contoh tetap bisa dirender.
 
 ## Fase 2 — Uji coba dengan Claude
-- [ ] Susun ZIP context manual untuk satu episode pendek (30–60 detik)
+- [x] Susun ZIP context manual untuk satu episode pendek (30–60 detik)
 - [ ] Claude membuat paket 9:16 dan 16:9
 - [ ] Impor dan render keduanya
 - [ ] Catat error dan perbaiki prompt serta isi context
